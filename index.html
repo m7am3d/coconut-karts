@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coconut Karts</title>
+<meta name="claude:search" content="A 3D kart racing game for children played with the webcam. Hold your hands up like on a steering wheel and turn them to steer a kart around a tropical island track with banked corners, humps, a ramp, a rope bridge and temple ruins. Six original animal drivers, turbo pads, crates with items, mangoes, power slides, real driving physics, third person or first person view, one to five players taking turns, or two players racing each other live on two computers. Also playable with keyboard or mouse. Similar to cartoon kart racers and motion-controlled driving games.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Titan+One&family=Figtree:wght@500;600;700&display=swap">
+<style>
+:root{color-scheme:dark;--red:#0b5563;--deep:#073c47;--sun:#ffd21f;--ink:#08303a;--paper:#f4fbf6;--hot:#ff5a36}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;overflow:hidden;background:#8fd3e6;color:var(--paper);font:500 16px/1.45 Figtree,"Helvetica Neue",Arial,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;font-weight:700;color:inherit;border:0;border-radius:12px;min-height:46px;padding:0 18px;cursor:pointer;background:none}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}button:disabled{opacity:.6;cursor:wait}
+.main{background:var(--sun);color:var(--ink)}.main:hover{background:#ffd260}.ghost{background:#f4fbf624}.ghost:hover{background:#f4fbf63b}
+.panel{position:fixed;left:max(4vw,16px);bottom:max(4vh,16px);width:min(390px,calc(100vw - 32px));max-height:calc(100% - 32px);overflow:auto;padding:26px;background:var(--red);border-radius:22px}
+h1,h2,#score b,#callA,#coachA,#endScore{font-family:"Titan One",Figtree,sans-serif;font-weight:400}
+h1,h2{margin:0;line-height:1.03;text-wrap:balance}h1{font-size:39px;white-space:nowrap}h2{font-size:34px}
+.panel p{margin:12px 0 0}fieldset{border:0;margin:14px 0 0;padding:0;display:flex;align-items:center;gap:12px}legend{float:left;width:58px;padding:0}
+.seg{flex:1;display:flex;background:var(--deep);border-radius:13px;padding:3px}.seg button{flex:1;min-height:44px;padding:0 6px;border-radius:10px;color:#c5e3e4}.seg .macs{flex:2 0 auto;white-space:nowrap}.seg button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+#code{flex:1;height:50px;border:0;border-radius:13px;background:var(--deep);color:var(--paper);font:700 22px Figtree,sans-serif;letter-spacing:.3em;text-align:center;text-transform:uppercase}#code:focus-visible{outline:3px solid var(--sun)}
+.go{display:grid;gap:8px;margin-top:16px}#note:empty{display:none}.fine{font-size:14px}
+#score{position:fixed;left:max(2.4vw,14px);top:max(2vw,12px);display:none;font-variant-numeric:tabular-nums;text-shadow:0 2px 14px #05252da6,0 1px 2px #05252d8c}.playing #score{display:block}
+#score b{display:inline-block;font-size:clamp(56px,7.4vw,100px);line-height:.95}#score sup{font:400 .42em 'Titan One',Figtree,sans-serif;vertical-align:top;position:relative;top:.25em}#score b.up{animation:pop .35s}@keyframes pop{40%{transform:scale(1.25)}}#score span{display:block;font-weight:700;font-size:18px}
+#lap{position:fixed;left:50%;top:max(2vw,14px);transform:translateX(-50%);display:none;padding:4px 18px;border-radius:99px;background:var(--red);font-weight:700;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}.playing #lap{display:block}#lap.last{background:var(--sun);color:var(--ink)}
+#right{position:fixed;right:max(2.4vw,14px);bottom:calc(max(2vw,14px) + 58px);display:none;text-align:right;text-shadow:0 2px 14px #05252da6,0 1px 2px #05252d8c}.playing #right{display:block}#speed{font-family:"Titan One",Figtree,sans-serif;font-size:clamp(34px,4.4vw,56px);line-height:1;font-variant-numeric:tabular-nums}#speed small{font:700 16px Figtree,sans-serif}#fruit{font-weight:700;font-size:20px}
+#item{position:fixed;left:50%;bottom:max(2.4vw,16px);transform:translateX(-50%);display:none;align-items:center;gap:12px;padding:8px 18px 8px 8px;border-radius:20px;background:var(--red);font-weight:700}.playing #item.on{display:flex}#item canvas{width:64px;height:64px;border-radius:14px;background:var(--deep)}#item small{display:block;font-weight:500;font-size:14px}
+#rank{list-style:none;margin:16px 0 0;padding:0}#rank li{display:grid;grid-template-columns:28px auto 1fr;gap:8px;padding:10px 0;border-top:1px solid #f4fbf633;font-weight:700;font-variant-numeric:tabular-nums}#rank li span:last-child{text-align:right;font-weight:500}#rank li:first-child{color:var(--sun)}
+#tools{position:fixed;right:max(2.4vw,14px);top:max(2vw,14px);display:none;gap:8px}#tools button,#full{background:#073c47d9}#tools button:hover,#full:hover{background:var(--deep)}.playing #tools,.ready #tools{display:flex}
+#full{position:fixed;right:max(2.4vw,14px);bottom:max(2vw,14px)}
+#pip{position:fixed;left:max(2.4vw,14px);bottom:max(2vw,14px);width:clamp(150px,20vw,280px);display:none;border-radius:16px;overflow:hidden;background:var(--deep)}
+#cam{display:block;width:100%}.cam.playing #pip,.cam.ready #pip{display:block}.ready #pip{width:clamp(170px,30vw,400px)}
+#engine{padding:8px 12px 11px;font-size:14px;line-height:1.3}#engine p{margin:0;display:flex;justify-content:space-between;gap:8px;font-variant-numeric:tabular-nums}
+#turn{position:relative;height:10px;margin-top:7px;border-radius:5px;background:#f4fbf62e}#turn::after{content:'';position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#f4fbf680}#turn i{position:absolute;left:calc(50% - 9px);top:-3px;width:18px;height:16px;border-radius:8px;background:var(--sun)}
+#call,#coach{position:fixed;left:50%;transform:translateX(-50%);text-align:center;width:min(640px,calc(100vw - 32px));pointer-events:none;text-shadow:0 2px 18px #05252db3,0 1px 2px #05252d99}
+#call{top:29%;opacity:0;transition:opacity .15s}#call.on{opacity:1}#callA,#coachA{font-size:clamp(34px,5.4vw,64px);line-height:1}#callB,#coachB{margin-top:8px;font-size:18px;font-weight:700}#coach{top:max(9%,76px);width:max-content;max-width:min(680px,calc(100vw - 32px));padding:16px 26px 18px;border-radius:22px;background:#0b5563eb;text-shadow:none}#coachA{font-size:clamp(28px,4vw,48px)}
+#endScore{font-size:80px;line-height:1;margin-top:14px;color:var(--sun)}#who{flex:1;display:flex;align-items:center;gap:6px;background:var(--deep);border-radius:13px;padding:3px}#who button{min-height:44px;width:44px;padding:0;font-size:22px}#who button:hover{background:#f4fbf624}#who b{flex:1;text-align:center}#endNote{white-space:pre-line}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:16px;background:var(--red);text-align:center;padding:16px}#load div{width:min(260px,70vw);height:8px;border-radius:8px;background:var(--deep);margin:auto;overflow:hidden}#bar{display:block;height:100%;width:4%;background:var(--sun)}
+@media(max-width:1000px){#lap{left:auto;right:max(2.4vw,14px);top:74px;transform:none}}
+@media(max-width:700px){#lap{top:14px}.panel{padding:20px;left:16px}h1{font-size:33px}#full{padding:0 12px;font-size:14px}#tools{top:auto;bottom:70px;flex-direction:column}#tools button{padding:0 12px;font-size:14px}#call{top:24%}#right{bottom:200px}#item{bottom:auto;top:92px}}
+@media(max-height:760px){.panel{padding:20px 24px}fieldset{margin-top:8px}.go{margin-top:12px}#code{height:46px}}
+@media(max-height:620px){.panel{padding:16px}h1{font-size:32px}fieldset{margin-top:8px}.go{margin-top:12px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="A kart race on a tropical island"></canvas>
+<div id="score"><b id="place"></b><span id="name"></span></div>
+<div id="lap"></div>
+<div id="tools"><button id="tune">Music off</button><button id="swap">First person</button><button id="quit">Leave</button></div>
+<div id="right"><div id="speed"></div><div id="fruit"></div></div>
+<div id="item"><canvas id="icon" width="128" height="128" aria-hidden="true"></canvas><div><span id="itemName"></span><small id="itemHow"></small></div></div>
+<button id="full" hidden>Full screen</button>
+<div id="pip"><canvas id="cam" width="480" height="360" aria-label="Your camera with the tracked hands and steering wheel drawn on it"></canvas><div id="engine"><p><span id="found"></span><span id="rate"></span></p><div id="turn"><i></i></div></div></div>
+<div id="call" role="status"><div id="callA"></div><div id="callB"></div></div>
+<div id="coach" hidden><div id="coachA"></div><div id="coachB"></div></div>
+<section class="panel" id="menu">
+  <h1>Coconut Karts</h1>
+  <p>Hold your hands up as if on a steering wheel, and turn them to steer. The kart speeds up by itself. Lift both hands high to use what you find in a crate.</p>
+  <fieldset><legend>Driver</legend><div id="who"><button id="prev" aria-label="Previous driver">‹</button><b id="driver"></b><button id="next" aria-label="Next driver">›</button></div></fieldset>
+  <fieldset><legend>Players</legend><div class="seg"><button data-players="1">1</button><button data-players="2">2</button><button data-players="3">3</button><button data-players="4">4</button><button data-players="5">5</button><button data-players="0" class="macs">2 Macs</button></div></fieldset>
+  <fieldset id="codeRow" hidden><legend>Code</legend><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Race code, the same on both Macs"></fieldset>
+  <fieldset><legend>Race</legend><div class="seg"><button data-level="easy">Easy</button><button data-level="normal">Normal</button><button data-level="fast">Fast</button></div></fieldset>
+  <fieldset><legend>View</legend><div class="seg"><button data-view="behind">Behind</button><button data-view="eyes">First person</button></div></fieldset>
+  <div class="go"><button class="main" id="camBtn">Play with camera</button><button class="ghost" id="keyBtn">Play with mouse or arrow keys</button></div>
+  <p id="note" role="status"></p>
+  <p class="fine"><span id="rules"></span> Video is read in this tab and never sent anywhere.</p>
+</section>
+<section class="panel" id="end" hidden><h2 id="endTitle"></h2><div id="endScore"></div><ol id="rank" hidden></ol><p id="endNote"></p><div class="go"><button class="main" id="again">Race again</button><button class="ghost" id="back">Back to start</button></div></section>
+<div id="load"><h2>Building the island</h2><div><span id="bar"></span></div></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
