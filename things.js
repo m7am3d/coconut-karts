@@ -5,6 +5,11 @@ import { Builder, paint, ball, box, ring, lathe, loft, tube } from './racers.js'
 const at = (x, y, z, r) => { const m = new THREE.Matrix4(); if (r) m.makeRotationFromEuler(new THREE.Euler(...r)); return m.setPosition(x, y, z); };
 const canvas = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 
+// a coat of varnish: the sky and a lamp show in it, stronger at the edges
+const varnish = (m, much) => { m.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    vec3 eyeV=normalize(vViewPosition),mirV=inverseTransformDirection(reflect(-eyeV,normal),viewMatrix);float rim=pow(1.-max(dot(eyeV,normal),0.),3.);
+    totalEmissiveRadiance+=${much.toFixed(2)}*(mix(vec3(.25,.24,.2),vec3(.75,.88,1.),smoothstep(-.1,.35,mirV.y))*(.05+.75*rim)+vec3(1.,.97,.9)*(smoothstep(.955,.985,dot(mirV,normalize(vec3(.45,.72,.52))))+.45*smoothstep(.1,.16,mirV.y)*smoothstep(.34,.28,mirV.y)));`); }; m.customProgramCacheKey = () => 'varnish' + much; return m; };
+
 // the crate: a painted frame round four planks, with a question mark that is a curling wave over a coconut
 function crate() {
   const map = canvas(512, 512, (g, S) => {
@@ -17,24 +22,50 @@ function crate() {
   });
   const g = box(1.4, 1.4, 1.4, 0.07, 2), p = g.attributes.position, n = new THREE.BoxGeometry(1, 1, 1, 5, 5, 5).attributes.normal, uv = g.attributes.uv; // flat projection on each side
   for (let i = 0; i < p.count; i++) { const x = p.getX(i) / 1.4, y = p.getY(i) / 1.4, z = p.getZ(i) / 1.4, a = n.getX(i), b = n.getY(i), c = n.getZ(i); Math.abs(a) > 0.5 ? uv.setXY(i, 0.5 - z * Math.sign(a), 0.5 + y) : Math.abs(b) > 0.5 ? uv.setXY(i, 0.5 + x, 0.5 - z * Math.sign(b)) : uv.setXY(i, 0.5 + x * Math.sign(c), 0.5 + y); }
-  return { geometry: g, material: new THREE.MeshStandardMaterial({ map, roughness: 0.45, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.28 }) };
+  return { geometry: g, material: varnish(new THREE.MeshStandardMaterial({ map, roughness: 0.22, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.26 }), 0.55) };
 }
 function mango() {
   const b = new Builder(), g = ball(0.25, 0.32, 0.24, 26, 20), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i) / 0.32; p.setX(i, p.getX(i) + 0.07 * (y * y - 0.35) * (y < 0 ? 1.1 : 0.5)); } g.computeVertexNormals();
-  b.add(g, 0xffffff, { rough: 0.18, glow: 0.12, m: [0, -0.055, 0] }); const C = b.a.color, P = b.a.position, red = new THREE.Color(0xff3d1a), gold = new THREE.Color(0xffb30a), lime = new THREE.Color(0xa6cf1c), c = new THREE.Color();
+  b.add(g, 0xffffff, { rough: 0.05, glow: 0.2, m: [0, -0.055, 0] }); const C = b.a.color, P = b.a.position, red = new THREE.Color(0xff3d1a), gold = new THREE.Color(0xffb30a), lime = new THREE.Color(0xa6cf1c), c = new THREE.Color();
   for (let i = 0; i < P.length; i += 3) { const t = THREE.MathUtils.smoothstep(P[i] * 1.6 + P[i + 1] * 1.2, -0.15, 0.5); c.copy(gold).lerp(red, t).lerp(lime, THREE.MathUtils.smoothstep(-P[i] * 1.5 + P[i + 1], 0.32, 0.6) * 0.8); C[i] = c.r; C[i + 1] = c.g; C[i + 2] = c.b; }
   b.add(tube([[0.02, 0.23, 0], [0.015, 0.29, 0], [-0.005, 0.335, 0.01]], 0.02, false, 7, 5), 0x7a4a1c); for (const [r, s, a] of [[0.5, 1, 0], [2.9, 0.72, 0.2]]) b.add(loft([[0, 0.012], [0.15, 0.055], [0.45, 0.085], [0.8, 0.05], [1, 0.006]].map(([v, w]) => ({ p: [v * 0.33 * s, 0.09 * Math.sin(v * 2.6) * s, 0], w: w * s, h: 0.009 })), { n: 8, sub: 3 }), a ? 0x3fae2c : 0x2f9a26, { rough: 0.35, m: at(0.005, 0.28, 0, [0, r, 0]) });
-  return { geometry: b.geometry().scale(0.9, 0.9, 0.9), material: paint() };
+  const m = paint(), more = m.onBeforeCompile; m.onBeforeCompile = s => { more(s); s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `float lamp=smoothstep(.93,.985,dot(mir,normalize(vec3(.45,.72,.52))))*(1.-vSurf.x);outgoingLight+=vec3(1.7,1.6,1.4)*lamp+diffuseColor.rgb*vec3(1.2,.7,.3)*pow(1.-max(dot(eyeDir,normal),0.),2.)*.5;
+    #include <opaque_fragment>`); }; m.customProgramCacheKey = () => 'mango'; // wet looking, with light in the flesh at the edges
+  return { geometry: b.geometry().scale(0.9, 0.9, 0.9), material: m };
+}
+// the balls that lie about: same size everywhere (the physics rolls them), another look on each map
+const dice = n => { let r = n; return () => (r = r * 16807 % 2147483647) / 2147483647; };
+function snowball() { // lumpy, with blue hollows, and a twig and some grit in it so you see it roll
+  const map = canvas(512, 256, (g, W, H) => { const rnd = dice(5); g.fillStyle = '#eef4ff'; g.fillRect(0, 0, W, H); for (let i = 0; i < 260; i++) { const x = rnd() * W, y = rnd() * H, r = 8 + rnd() * 26; for (const d of [-W, 0, W]) { const f = g.createRadialGradient(x + d, y, 0, x + d, y, r); f.addColorStop(0, i % 2 ? '#ffffffcc' : '#cfdef899'); f.addColorStop(1, i % 2 ? '#ffffff00' : '#cfdef800'); g.fillStyle = f; g.fillRect(x + d - r, y - r, r * 2, r * 2); } }
+    g.strokeStyle = '#c3d4f2'; g.lineWidth = 7; g.beginPath(); for (let x = 0; x <= W; x += 16) g.lineTo(x, H * 0.5 + Math.sin(x / W * 4 * Math.PI) * 26); g.stroke(); // the track it was rolled along
+    g.strokeStyle = '#7a5230'; g.lineCap = 'round'; for (const [x, y, a] of [[110, 90, 0.4], [330, 170, -0.7], [430, 60, 1.2]]) { g.lineWidth = 6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * 34, y + Math.sin(a) * 34); g.moveTo(x + Math.cos(a) * 17, y + Math.sin(a) * 17); g.lineTo(x + Math.cos(a + 0.9) * 28, y + Math.sin(a + 0.9) * 28); g.stroke(); } });
+  const g = ball(0.42, 0.42, 0.42, 36, 26), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 - 0.022 * (1 + Math.sin(x * 17 + 1) * Math.sin(y * 19) * Math.sin(z * 16 + 2)) - 0.008 * Math.sin(x * 41) * Math.sin(z * 37); p.setXYZ(i, x * k, y * k, z * k); } g.computeVertexNormals();
+  const n = g.attributes.normal, row = 37; for (let j = 0; j <= 26; j++) { const a = j * row, b = a + 36, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1; n.setXYZ(a, x / l, y / l, z / l); n.setXYZ(b, x / l, y / l, z / l); } // no seam
+  return { geometry: g, material: new THREE.MeshStandardMaterial({ map, roughness: 0.75, emissive: 0xaec4ee, emissiveIntensity: 0.16 }) };
+}
+function beachBall() { // six bright panels, white caps, wet and shiny
+  const map = canvas(512, 256, (g, W, H) => { ['#ff3f7d', '#ffffff', '#19c8e6', '#ffffff', '#ffc21a', '#ffffff'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * W / 6, 0, W / 6 + 1, H); g.fillStyle = '#00000022'; g.fillRect(i * W / 6 - 1, 0, 3, H); }); g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, 22); g.fillStyle = '#7a4dff'; g.fillRect(0, H - 22, W, 22); g.fillStyle = '#00000022'; g.fillRect(0, 22, W, 3); g.fillRect(0, H - 25, W, 3); });
+  return { geometry: ball(0.42, 0.42, 0.42, 36, 24), material: varnish(new THREE.MeshStandardMaterial({ map, roughness: 0.1, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.22 }), 0.8) };
 }
 function coconut() {
   const map = canvas(512, 256, (g, W, H) => { g.fillStyle = '#8a5526'; g.fillRect(0, 0, W, H); let r = 7; const rnd = () => (r = r * 16807 % 2147483647) / 2147483647; for (let i = 0; i < 1500; i++) { const x = rnd() * W, y = rnd() * H, l = 14 + rnd() * 40; g.strokeStyle = ['#6b3e18aa', '#a9723aaa', '#c08a4caa', '#55300faa'][i % 4]; g.lineWidth = 1 + rnd() * 2; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + rnd() * 8 - 4, y + l / 2, x + rnd() * 10 - 5, y + l); g.stroke(); } g.fillStyle = '#e8c48a'; g.fillRect(0, H * 0.46, W, 13); for (const [x, y] of [[128, 70], [154, 74], [140, 97]]) { g.fillStyle = '#2e1a0c'; g.beginPath(); g.ellipse(x, y, 11, 10, 0, 0, 7); g.fill(); } });
   const g = ball(0.42, 0.42, 0.42, 28, 20); // the pale band and the three eyes make its rolling readable
   return { geometry: g, material: new THREE.MeshStandardMaterial({ map, roughness: 0.85 }) };
 }
-function barrel() {
+function barrel(look) {
   const b = new Builder(), R = y => 0.42 - 0.055 * (y / 0.55) ** 2, ys = [-0.55, -0.42, -0.3, -0.15, 0, 0.15, 0.3, 0.42, 0.55];
-  b.add(lathe([[0, -0.51], [R(0.55) - 0.045, -0.51], [R(0.55) - 0.03, -0.55], ...ys.map(y => [R(y), y]), [R(0.55) - 0.03, 0.55], [R(0.55) - 0.045, 0.51], [0, 0.51]], 24), p => Math.hypot(p.x, p.z) < 0.3 ? 0xe0a052 : Math.abs(p.y) > 0.508 ? 0xc9803a : Math.abs(p.y) < 0.15 ? 0xfff4dc : Math.abs(p.y) < 0.42 ? 0xf0452f : 0xfff4dc, { rough: 0.45 });
-  for (const y of [-0.42, -0.15, 0.15, 0.42]) b.add(ring(R(y) - 0.012, 0.02, 6, 24), 0x3f7f9a, { rough: 0.35, metal: 0.3, m: at(0, y, 0, [Math.PI / 2, 0, 0]) }); return { geometry: b.geometry(), material: paint() };
+  const shape = lathe([[0, -0.51], [R(0.55) - 0.045, -0.51], [R(0.55) - 0.03, -0.55], ...ys.map(y => [R(y), y]), [R(0.55) - 0.03, 0.55], [R(0.55) - 0.045, 0.51], [0, 0.51]], 24), hoops = (c, o) => { for (const y of [-0.42, -0.15, 0.15, 0.42]) b.add(ring(R(y) - 0.012, 0.02, 6, 24), c, { ...o, m: at(0, y, 0, [Math.PI / 2, 0, 0]) }); };
+  if (look === 'neon') { // orange and white, with bands that throw the light back
+    b.add(shape, p => Math.hypot(p.x, p.z) < 0.3 ? 0xff8a1e : Math.abs(p.y) > 0.508 ? 0xffa53d : Math.abs(p.y) < 0.15 ? 0xff6a12 : Math.abs(p.y) < 0.42 ? 0xffffff : 0xff6a12, { rough: 0.2, glow: 0.12 }); hoops(0x2a2f45, { rough: 0.25, metal: 0.4 });
+    for (const y of [-0.285, 0.285]) b.add(lathe([[R(y) - 0.01, -0.062], [R(y) + 0.012, -0.055], [R(y) + 0.012, 0.055], [R(y) - 0.01, 0.062]], 24), p => Math.floor((Math.atan2(p.z, p.x) / Math.PI * 12 + 24) / 2) % 2 ? 0xc6ff3d : 0x7df6ff, { rough: 0.1, glow: 1.15, m: [0, y, 0] }); return { geometry: b.geometry(), material: paint() };
+  }
+  if (look === 'frost') { // wooden, with snow on top and snow blown against one side
+    b.add(shape, p => Math.hypot(p.x, p.z) < 0.3 && Math.abs(p.y) > 0.5 ? 0xb98350 : Math.abs(p.y) > 0.508 ? 0xa8703c : Math.floor((Math.atan2(p.z, p.x) / Math.PI * 12 + 24)) % 2 ? 0xb5703a : 0xa3622f, { rough: 0.6 }); hoops(0x5d6f8c, { rough: 0.35, metal: 0.5 });
+    const top = ball(0.37, 0.12, 0.37, 26, 12), P = top.attributes.position; for (let i = 0; i < P.count; i++) { const a = Math.atan2(P.getZ(i), P.getX(i)); P.setX(i, P.getX(i) * (1 + 0.04 * Math.sin(a * 5))); P.setZ(i, P.getZ(i) * (1 + 0.04 * Math.cos(a * 4))); } top.computeVertexNormals(); b.add(top, 0xf6faff, { rough: 0.7, glow: 0.06, m: [0, 0.505, 0] });
+    for (const [a, y, w, h] of [[0.4, 0.27, 0.15, 0.09], [0.85, 0.02, 0.2, 0.08], [0.2, -0.27, 0.13, 0.07], [3.4, 0.28, 0.12, 0.06]]) b.add(ball(w, h, 0.05, 12, 8), 0xeef5ff, { rough: 0.7, glow: 0.05, m: at(Math.cos(a) * (R(y) - 0.012), y, Math.sin(a) * (R(y) - 0.012), [0, Math.PI / 2 - a, 0]) }); return { geometry: b.geometry(), material: paint() };
+  }
+  b.add(shape, p => Math.hypot(p.x, p.z) < 0.3 ? 0xe0a052 : Math.abs(p.y) > 0.508 ? 0xc9803a : Math.abs(p.y) < 0.15 ? 0xfff4dc : Math.abs(p.y) < 0.42 ? 0xf0452f : 0xfff4dc, { rough: 0.3 });
+  hoops(0x3f7f9a, { rough: 0.25, metal: 0.4 }); return { geometry: b.geometry(), material: paint() };
 }
 // a pineapple flying nose (-z) first, with a silly grin
 function shell() {
@@ -52,8 +83,9 @@ function bubble() {
     #include <opaque_fragment>`); };
   return { geometry: ball(1.55, 1.55, 1.55, 40, 28), material };
 }
-function planks() {
+export function makePlanks() {
   const s = new THREE.Shape([[-0.25, -0.05], [0.17, -0.06], [0.25, -0.03], [0.19, -0.005], [0.24, 0.025], [0.16, 0.06], [-0.18, 0.055], [-0.25, 0.03], [-0.2, -0.01]].map(p => new THREE.Vector2(...p))), b = new Builder();
   b.add(new THREE.ExtrudeGeometry(s, { depth: 0.05, bevelEnabled: false }), p => Math.abs(p.z) > 0.024 ? 0x25c0c8 : 0xffc870, { rough: 0.6, m: [0, 0, -0.025] }); return { geometry: b.geometry(), material: paint() };
 }
-export function makeThings() { return { crate: crate(), mango: mango(), coconut: coconut(), barrel: barrel(), shell: shell(), bubble: bubble(), planks: planks() }; }
+// map: 'island', 'frost' or 'neon'. `coconut` is a snowball on frost and a beach ball on neon; sizes never change
+export function makeThings(map = 'island') { return { crate: crate(), mango: mango(), coconut: map === 'frost' ? snowball() : map === 'neon' ? beachBall() : coconut(), barrel: barrel(map), shell: shell(), bubble: bubble(), planks: makePlanks() }; }

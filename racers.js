@@ -1,5 +1,6 @@
 // Six beach karts and their animal drivers, all built here. One racer = 2 skinned meshes (kart with arms, driver) + the exhaust flames.
 import * as THREE from 'three';
+import { liveUniforms } from './mirror.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z), rad = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), mix = (a, b, t) => a + (b - a) * t;
 const X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1);
@@ -67,15 +68,29 @@ export class Builder {
     const g = new THREE.BufferGeometry(); for (const k of names) g.setAttribute(k, k === 'skinIndex' ? new THREE.Uint16BufferAttribute(out[k], 4) : new THREE.Float32BufferAttribute(out[k], size[k] || 3)); g.setIndex(idx); return g;
   }
 }
-// roughness, metal and glow come per vertex; a small painted sky is reflected, because the scene has no environment map
+// roughness, metal and glow come per vertex. Smooth parts (roughness under about .4) are lacquered: a clear coat that mirrors the live cube around the player's kart
+// (mirror.js), or else scene.environment, or else a small painted sky, with a sharp glint of the sun on top. Fur, tyres and cloth stay matt.
 export function paint(extra = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, ...extra });
   m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, liveUniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 surf;varying vec3 vSurf;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf=surf;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurf;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vSurf.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vSurf.y;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vSurf;uniform samplerCube uLive;uniform float uLiveOn;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor=vSurf.x;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor=vSurf.y;')
       .replace('#include <emissivemap_fragment>', `vec3 eyeDir=normalize(vViewPosition),mir=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
-        vec3 sky=mix(vec3(.30,.27,.18),mix(vec3(.85,.95,1.),vec3(.30,.55,.95),smoothstep(.1,.9,mir.y)),smoothstep(-.12,.1,mir.y));float edge=pow(1.-max(dot(eyeDir,normal),0.),4.);
-        totalEmissiveRadiance+=sky*mix(vec3((.03+.5*edge)*(1.-vSurf.x)),diffuseColor.rgb*.9,vSurf.y)+diffuseColor.rgb*vSurf.z;`);
+        float lacquer=smoothstep(.46,.3,vSurf.x)*(1.-vSurf.y),edge=pow(1.-max(dot(eyeDir,normal),0.),4.),soft=mix(vSurf.x,.05,lacquer);
+        vec3 sky=mix(vec3(.30,.27,.18),mix(vec3(.85,.95,1.),vec3(.30,.55,.95),smoothstep(.1,.9,mir.y)),smoothstep(-.12,.1,mir.y));
+        #if defined(USE_ENVMAP)&&defined(ENVMAP_TYPE_PMREM)
+        sky=textureLod(envMap,envMapRotation*mir,roughnessToMip(soft)).rgb;
+        #endif
+        if(uLiveOn>.5&&vSurf.x<.5)sky=mix(sky,min(textureLod(uLive,mir,soft*6.).rgb,vec3(8.)),smoothstep(.5,.4,vSurf.x));
+        totalEmissiveRadiance+=sky*mix(vec3(mix((.03+.5*edge)*(1.-vSurf.x),.07+.75*edge,lacquer)),diffuseColor.rgb*.9,vSurf.y)+diffuseColor.rgb*vSurf.z;
+        if(uLiveOn>.5){ // coloured light from around at night, and a soft rim that lifts fur and tyres off a dark road
+          vec3 near=min(textureLod(uLive,inverseTransformDirection(normal,viewMatrix),5.).rgb,vec3(2.));float dark=1.-smoothstep(.12,.6,dot(near,vec3(.3,.6,.1)));
+          totalEmissiveRadiance+=near*dark*(diffuseColor.rgb*1.1+edge*.5*(1.-lacquer));}`)
+      .replace('#include <lights_fragment_begin>', `#include <lights_fragment_begin>
+        #if NUM_DIR_LIGHTS>0
+        {float h=max(dot(normal,normalize(directLight.direction+eyeDir)),0.);reflectedLight.directSpecular+=directLight.color*lacquer*(pow(h,1400.)*2.+pow(h,90.)*.07);} // the light's colour already carries its shadow
+        #endif`);
   };
   m.customProgramCacheKey = () => 'kart-paint'; return m;
 }

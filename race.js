@@ -6,28 +6,31 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rand = (a, b) => a + Mat
 const gap = (a, b) => { const d = W.wrap(a - b); return d > W.LENGTH / 2 ? d - W.LENGTH : d; }; // metres from b forward to a
 // top: m/s; assist: how much the kart follows the road by itself; nerve: how late it brakes for bends; rivals: their pace; full: how far to turn the wheel for full lock, in radians
 export const LEVELS = {
-  easy: { top: 22, assist: 0.85, nerve: 0.88, rivals: 0.93, full: 0.6 },
+  easy: { top: 22, assist: 0.85, nerve: 0.88, rivals: 0.942, full: 0.6 },
   normal: { top: 26.5, assist: 0.5, nerve: 0.98, rivals: 0.945, full: 0.72 },
-  fast: { top: 30, assist: 0.18, nerve: 1.06, rivals: 0.985, full: 0.8 },
+  fast: { top: 30, assist: 0.18, nerve: 1.06, rivals: 0.965, full: 0.8 },
 };
-export const LAPS = 2, LIMIT = 200, START = 3, MATE = 2; // the player starts fourth; on two Macs the host has that place and the guest the one beside it
+export const LAPS = 2, LIMIT = 220, START = 3, MATE = 2; // the player starts fourth; on two Macs the host has that place and the guest the one beside it
 const ITEMS = ['turbo', 'pineapple', 'bubble', 'coconuts'];
-const LOOSE = [[0.14, 'barrel', [[0, 6], [1.1, 6.9], [0, 7.8]]], [0.275, 'barrel', [[0, -6], [1.1, -6.9], [0, -7.8]]], [0.40, 'coconut', [[0, -1], [3, 1.6], [6, -2.6], [9, 2.8]]], [0.785, 'barrel', [[0, 0.6], [1.2, -0.4], [1.2, 1.6]]], [0.915, 'coconut', [[0, -5.5], [2, 5.5]]]];
+export const NITRO = 5;                           // mangoes for one nitro
 
 export class Race {
   constructor(level, duo = null) { // duo: { host } when the race is shared with another Mac
     this.level = level; const L = this.L = LEVELS[level]; this.t = 0; this.going = false; this.events = []; this.shots = []; this.acts = []; this.act = 0; this.heardAct = -1;
-    this.karts = Array.from({ length: 6 }, (_, i) => { const k = new Kart(i); k.put(-6 - 6 * Math.floor(i / 2), i % 2 ? 2.6 : -2.6); k.lap = -1; Object.assign(k, { item: null, roll: 0, held: 0, fruit: 0, done: 0, best: 0, place: i + 1, lane: rand(-1.8, 1.8), wait: rand(2, 6), dodge: 0, assist: 0.55, nerve: L.nerve }); return k; });
+    this.karts = Array.from({ length: 6 }, (_, i) => { const k = new Kart(i); k.put(-6 - 6 * Math.floor(i / 2), i % 2 ? 2.6 : -2.6); k.lap = -1; Object.assign(k, { item: null, roll: 0, held: 0, fruit: 0, done: 0, best: 0, place: i + 1, lane: rand(-1.8, 1.8), wait: rand(2, 6), dodge: 0, tow: 0, bend: 0, brave: false, assist: 0.55, nerve: L.nerve }); return k; });
     this.seat = duo && !duo.host ? MATE : START; this.me = this.karts[this.seat]; this.mate = duo ? this.karts[duo.host ? MATE : START] : null; for (const k of [this.me, this.mate]) if (k) k.assist = L.assist;
     for (const k of this.karts) k.net = !!duo && (k === this.mate || !duo.host && k !== this.me); // net: driven by the other Mac, which owns the truth about it. The host also owns the rivals
     this.karts.forEach((k, i) => { k.skill = 1 + (2.5 - i) * 0.012; });
-    this.things = LOOSE.flatMap(([f, kind, at]) => at.map(([s, x]) => new Thing(kind, W.wrap(f * W.LENGTH + s), x)));
+    this.things = W.LOOSE.map(o => new Thing(o.kind, o.s, o.x));
     this.spare = Array.from({ length: 9 }, () => { const t = new Thing('coconut', 0, 0); t.gone = 9; t.p[1] = -50; t.spare = true; return t; }); this.things.push(...this.spare);
     this.crates = W.CRATES.map(c => ({ ...c, back: 0 })); this.fruit = W.FRUIT.map(c => ({ ...c, back: 0 }));
   }
   far(k) { return k.lap * W.LENGTH + k.s; }                 // metres driven since the line
   say(type, k, more) { this.events.push({ type, k, ...more }); }
   go() { this.going = true; for (const k of this.karts) k.hold = false; }
+  rocket() { this.me.push(1.3, 0.9); this.say('rocket', this.me); this.tell('rocket', this.me, 0); } // a perfect start
+  // nitro: mangoes turn into speed
+  nitro(k) { if (k.fruit < NITRO || k.spinT || k.done || !this.going || k.turbo > 0.4) return false; k.fruit -= NITRO; k.push(1.8, 1); this.say('nitro', k); this.tell('nitro', k, 0); return true; }
 
   /* ---------- the rivals ---------- */
   steer(k, dt) {
@@ -56,19 +59,19 @@ export class Race {
 
   /* ---------- two Macs ---------- */
   tell(type, k, more) { if (this.mate) { this.acts.push([++this.act, type, this.karts.indexOf(k), more]); if (this.acts.length > 10) this.acts.shift(); } } // the last few are sent again and again, so a lost message does not matter
-  pack() { const R = (a, m) => a.map(c => Math.round(c * m)); return this.karts.map((k, i) => k.net ? null : [i, ...R(k.p, 100), ...R(k.v, 50), ...R(k.q, 2000), ...R(k.w, 50), ...R([k.aim * 100, k.top * 10, k.turbo * 20, k.kick * 100, k.shield * 20, k.spinT * 50, this.far(k) * 10, (k.done || 0) * 1000], 1)]).filter(Boolean); }
+  pack() { const R = (a, m) => a.map(c => Math.round(c * m)); return this.karts.map((k, i) => k.net ? null : [i, ...R(k.p, 100), ...R(k.v, 50), ...R(k.q, 2000), ...R(k.w, 50), ...R([k.tilt * 100, k.brake * 100, k.trick * 100, k.aim * 100, k.top * 10, k.turbo * 20, k.kick * 100, k.shield * 20, k.spinT * 50, this.far(k) * 10, (k.done || 0) * 1000], 1)]).filter(Boolean); }
   take(list, at) { // states of the other Mac's karts, as they were at time `at`
     for (const a of Array.isArray(list) ? list.slice(0, 6) : []) {
-      const k = Array.isArray(a) && this.karts[a[0]]; if (!k || !k.net || a.length !== 22) continue; const n = (i, m) => num(a[i]) / m, l = Math.hypot(a[7], a[8], a[9], a[10]); if (!(l > 1000)) continue;
-      const g = k.got = { at, p: [n(1, 100), n(2, 100), n(3, 100)], v: [n(4, 50), n(5, 50), n(6, 50)], q: [a[7] / l, a[8] / l, a[9] / l, a[10] / l], w: [n(11, 50), n(12, 50), n(13, 50)], aim: clamp(n(14, 100), -1, 1), top: clamp(n(15, 10), 0, 45), far: n(20, 10) };
-      const pop = k.shield > 0.4 && !a[18]; k.turbo = clamp(n(16, 20), 0, 3); k.kick = clamp(n(17, 100), 0, 1); k.shield = clamp(n(18, 20), 0, 9); k.spinT = clamp(n(19, 50), 0, 2); if (pop) this.say('pop', k);
-      k.lap = Math.round((g.far - k.s) / W.LENGTH); if (a[21] > 0 && !k.done) { k.done = n(21, 1000); this.say('finish', k); }
+      const k = Array.isArray(a) && this.karts[a[0]]; if (!k || !k.net || a.length !== 25) continue; const n = (i, m) => num(a[i]) / m, l = Math.hypot(a[7], a[8], a[9], a[10]); if (!(l > 1000)) continue;
+      const g = k.got = { at, p: [n(1, 100), n(2, 100), n(3, 100)], v: [n(4, 50), n(5, 50), n(6, 50)], q: [a[7] / l, a[8] / l, a[9] / l, a[10] / l], w: [n(11, 50), n(12, 50), n(13, 50)], aim: clamp(n(17, 100), -1, 1), top: clamp(n(18, 10), 0, 45), far: n(23, 10) };
+      k.tilt = clamp(n(14, 100), -1, 1); k.brake = clamp(n(15, 100), 0, 1); if (a[16] > 0 && !k.trick && k.air > 0.06) k.stunt(); const pop = k.shield > 0.4 && !a[21]; k.turbo = clamp(n(19, 20), 0, 3); k.kick = clamp(n(20, 100), 0, 1); k.shield = clamp(n(21, 20), 0, 9); k.spinT = clamp(n(22, 50), 0, 2); if (pop) this.say('pop', k);
+      k.lap = Math.round((g.far - k.s) / W.LENGTH); if (a[24] > 0 && !k.done) { k.done = n(24, 1000); this.say('finish', k); }
     }
   }
   takeActs(list) {
     for (const a of Array.isArray(list) ? list.slice(0, 10) : []) {
       if (!Array.isArray(a) || !(num(a[0]) > this.heardAct)) continue; this.heardAct = num(a[0]); const k = this.karts[a[2]]; if (!k || !k.net) continue;
-      if (a[1] === 'use' && ITEMS[a[3]]) this.launch(k, ITEMS[a[3]]); if (a[1] === 'hurt') { k.shield = k.spinT = 0; k.whirl(); this.say('hurt', k, { by: this.karts[a[3]] }); }
+      if (a[1] === 'nitro' || a[1] === 'rocket') this.say(a[1], k); if (a[1] === 'use' && ITEMS[a[3]]) this.launch(k, ITEMS[a[3]]); if (a[1] === 'hurt') { k.shield = k.spinT = 0; k.whirl(); this.say('hurt', k, { by: this.karts[a[3]] }); }
     }
   }
   follow(k, dt) { // our own physics moves the kart between messages; this eases it to where the other Mac says it is by now
@@ -79,18 +82,23 @@ export class Race {
   adopt() { for (const k of this.karts) if (k.net) { k.net = false; k.assist = 0.55; } this.mate = null; } // the other Mac is gone: drive its karts from here
 
   /* ---------- one frame ---------- */
-  step(dt, aim, use) {
+  // more: { tilt: lean of the body -1..1, brake: 0..1, push: nitro now }
+  step(dt, aim, use, more = {}) {
     const { karts, me, L } = this; if (this.going) this.t += dt;
     const lap = this.mate ? (this.far(me) + this.far(this.mate)) / 2 : this.far(me); // the rivals keep near the players
     for (const k of karts) {
       if (k.net) { const fresh = k.got && performance.now() - k.got.at < 800; k.aim = fresh ? k.got.aim : this.steer(k, dt); k.top = fresh ? k.got.top : L.top * 0.92; if (fresh) this.follow(k, dt); continue; }
-      const bot = k !== me || k.done, lead = clamp((this.far(k) - lap) / 110, -1, 1); k.aim = bot ? this.steer(k, dt) : aim;
+      const bot = k !== me || k.done; if (bot) { // now and then a rival slides through a long bend, or shows a stunt
+        const c = W.track(k.s + 8).curve, long = Math.abs(c) > 0.014; if (long && !k.bend) k.brave = this.level !== 'easy' && Math.random() < 0.45; k.bend = long ? 1 : 0; k.tilt = long && k.brave && k.speed > 14 ? Math.sign(c) : 0; k.brake = 0; if (k.air > 0.12 && !k.trick && Math.random() < dt * 2.5) k.stunt();
+      } else { k.tilt = more.tilt || 0; k.brake = more.brake || 0; }
+      const lead = clamp((this.far(k) - lap) / 110, -1, 1); k.aim = bot ? this.steer(k, dt) : aim;
       const base = k === me ? 1 + (k.place > 4 ? 0.03 : 0) : L.rivals * k.skill * (1 - lead * (this.level === 'fast' ? 0.07 : 0.1)); k.top = L.top * base * (1 + Math.min(10, k.fruit) * 0.006) * (k.done ? 0.72 : 1); if (k === me && k.done) k.assist = 0.7;
       let pull = 0; for (const o of karts) if (o !== k) { const d = gap(o.s, k.s); if (d > 2 && d < 13 && Math.abs(o.x - k.x) < 1.3 && o.speed > 12) pull = 1; } k.draft += (pull - k.draft) * Math.min(1, dt * 1.6);
+      if (pull && k.speed > 15) { k.tow += dt; if (k.tow > 1.4) { k.tow = -1.5; k.push(1, 0.55); this.say('draft', k); } } else k.tow += clamp(-k.tow, -dt * 2, dt * 2); // long enough behind another kart: the slipstream throws it forward
       if (k.roll) { k.roll = Math.max(0, k.roll - dt); if (!k.roll) { k.item = this.choose(k); k.held = 0; k.wait = rand(1.5, 6); this.say('item', k, { item: k.item }); } }
       if (k.item) { k.held += dt; if (k !== me && k.held > k.wait && Math.abs(W.track(k.s + 8).curve) < 0.02) this.use(k); }
     }
-    if (use && !me.done) this.use(me); if (this.level === 'easy' && me.item && me.held > 5) this.use(me); // small children do not have to use items themselves
+    if (use && !me.done && !(me.air > 0.1 && me.stunt())) this.use(me); if (more.push || this.level === 'easy' && me.fruit >= 10) this.nitro(me); if (this.level === 'easy' && me.item && me.held > 5) this.use(me); // small children do not have to use items themselves
     simulate(karts, this.things, dt);
 
     for (const k of karts) {

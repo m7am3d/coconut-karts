@@ -1,7 +1,7 @@
 // Rigid-body physics. SI units, Y up, a kart faces -Z of its own frame. No drawing here, so it also runs in node for tests.
 // A kart is one solid body on four sprung wheels. Every wheel finds the road under it, its spring carries the weight,
 // and its tyre can only push as hard as the weight on it allows. Slides, weight shift, jumps and landings follow from that.
-import { track, roadTop, wrap, EDGE, HALF, BRIDGE, RAMP } from './world.js';
+import { track, roadTop, wrap, surface, SURFACES, LENGTH, EDGE } from './world.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const GRAVITY = 15;                       // heavier than real, so jumps stay short and snappy
@@ -27,7 +27,7 @@ export function ground(x, z, guess) {
   const o = locate(x, z, guess), { s, x: off, p } = o, e = 0.12, side = clamp(off, -13, 13);
   o.h = roadTop(s, side); const along = clamp((o.h - roadTop(s - e, side)) / e, -0.6, 0.6), over = clamp((roadTop(s, side + e) - o.h) / e, -0.4, 0.4);
   o.n = unit([-along * p.tx + over * p.tz, 1, -along * p.tz - over * p.tx]);
-  const a = Math.abs(off); o.verge = a > HALF; o.grip = a > HALF ? 0.72 : s > BRIDGE[0] && s < BRIDGE[1] ? 0.93 : 1; if (o.verge) o.h += 0.025 * Math.sin(s * 5.1) * Math.sin(off * 4.3); // rough edge shakes the kart
+  const k = o.kind = surface(s, off), S = SURFACES[k]; o.verge = !!S.rough; o.grip = S.grip; o.drag = S.drag; if (o.verge) o.h += 0.025 * Math.sin(s * 5.1) * Math.sin(off * 4.3); // rough edge shakes the kart
   return o;
 }
 
@@ -61,30 +61,35 @@ function bump(a, b, point, n, deep, bounce, rub) { // n points from b to a
 /* ---------- the kart ---------- */
 export class Kart extends Body {
   constructor(id) {
-    super(MASS, IN); this.id = id; this.steer = 0; this.aim = 0; this.go = 0; this.top = 26; this.assist = 0.4; this.hold = true; this.turbo = 0; this.kick = 0; this.draft = 0; this.spinT = 0; this.shield = 0;
-    this.wheels = HUBS.map(() => ({ y: -0.17, turn: 0, spin: 0, load: 0, slip: 0, touch: true, rough: false, was: -0.17 }));
+    super(MASS, IN); this.id = id; this.steer = 0; this.aim = 0; this.go = 0; this.top = 26; this.assist = 0.4; this.hold = true; this.turbo = 0; this.kick = 0; this.draft = 0; this.spinT = 0; this.shield = 0; this.tilt = 0; this.brake = 0; this.trick = 0; this.stage = 0; this.wet = false;
+    this.wheels = HUBS.map(() => ({ y: -0.17, turn: 0, spin: 0, load: 0, slip: 0, burn: 0, touch: true, rough: false, was: -0.17 }));
     this.x = 0; this.lap = 0; this.air = 0; this.slide = 0; this.charge = 0; this.stuck = 0; this.gx = this.gy = 0; this.events = [];
   }
-  put(s, x) { const p = track(s), g = roadTop(s, x); this.s = wrap(s); this.x = x; this.p = [p.x - p.tz * x, g + 0.46, p.z + p.tx * x]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; const a = Math.atan2(-p.tx, -p.tz); this.q = [0, Math.sin(a / 2), 0, Math.cos(a / 2)]; this.axes(); this.steer = this.air = this.stuck = this.slide = this.charge = this.spinT = 0; this.turbo = this.kick = 0; this.wheels.forEach(w => { w.y = w.was = -0.17; }); }
+  put(s, x) { const p = track(s), g = roadTop(s, x); this.s = wrap(s); this.x = x; this.p = [p.x - p.tz * x, g + 0.46, p.z + p.tx * x]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; const a = Math.atan2(-p.tx, -p.tz); this.q = [0, Math.sin(a / 2), 0, Math.cos(a / 2)]; this.axes(); this.steer = this.air = this.stuck = this.slide = this.charge = this.spinT = this.trick = this.stage = 0; this.turbo = this.kick = 0; this.wheels.forEach(w => { w.y = w.was = -0.17; }); }
   get speed() { return -dot(this.v, this.Z); }
   // straightening up after a long slide, a pad or a crate: a push for some seconds
   push(secs, strength = 1) { this.turbo = Math.max(this.turbo, secs); this.kick = Math.max(this.kick, strength); }
   whirl() { if (this.shield > 0) { this.shield = 0; this.events.push(['pop']); return false; } if (this.spinT > 0) return false; this.spinT = 1.1; this.turbo = 0; this.v[1] += 3.4; this.v[0] *= 0.55; this.v[2] *= 0.55; this.events.push(['whirl']); return true; }
 
+  // a stunt in the air, started by the driver: land it and it pays out as turbo
+  stunt() { if (this.air < 0.06 || this.trick || this.spinT > 0) return false; this.trick = 0.001; this.events.push(['trick']); return true; }
+
   drive(h) {
-    const here = locate(this.p[0], this.p[2], this.s), road = here.p, before = this.s; let ds = here.s - before; if (ds > 600) this.lap--; else if (ds < -600) this.lap++; this.s = here.s; this.x = here.x;
+    const here = locate(this.p[0], this.p[2], this.s), road = here.p, before = this.s; let ds = here.s - before; if (ds > LENGTH / 2) this.lap--; else if (ds < -LENGTH / 2) this.lap++; this.s = here.s; this.x = here.x;
     const v = this.speed, fast = Math.max(Math.abs(v), 1), side = dot(this.v, this.X);
     this.turbo = Math.max(0, this.turbo - h); if (!this.turbo) this.kick = 0; this.shield = Math.max(0, this.shield - h);
     this.steer += clamp(this.aim - this.steer, -h * 7, h * 7);                                       // hands take a moment to turn the wheel
 
     /* wheels: springs first, because the tyres need to know the weight on them */
-    const W = this.wheels; let touching = 0, rough = 0, upN = [0, 0, 0];
+    const W = this.wheels; let touching = 0, rough = 0, drag = 0, hold = 0, wet = 0, upN = [0, 0, 0];
     HUBS.forEach(([hx, hz], i) => {
       const w = W[i], r = this.out(hx, TOP, hz), P = add([...r], this.p), g = ground(P[0], P[2], this.s), facing = Math.max(0.3, dot(this.Y, g.n)), gap = (P[1] - g.h) * g.n[1] / facing - RADIUS, y = TOP - gap;
       w.g = g; w.r = r; w.touch = y > DROOP && this.Y[1] > 0.2; w.rough = g.verge && w.touch; w.was = w.y; w.over = Math.max(0, y - TOP); w.y = clamp(y, DROOP, TOP);
-      if (w.touch) { touching++; add(upN, g.n); if (w.rough) rough++; }
+      if (w.touch) { touching++; add(upN, g.n); drag += g.drag; hold += g.grip; if (w.rough) rough++; if (g.kind === 'water') wet++; }
     });
-    this.touching = touching; this.rough = rough / 4;
+    this.touching = touching; this.rough = rough / 4; drag /= 4; if (touching) this.firm = hold / touching;      // firm: grip of the ground under the kart
+    if (wet && !this.wet && v > 7) this.events.push(['splash', clamp(v / 26, 0.2, 1)]); this.wet = wet > 0;
+    if (this.trick) { if (touching > 1) { if (this.trick > 0.8) { this.push(1.2, 0.85); this.events.push(['trickDone']); } this.trick = 0; } else this.trick = Math.min(1, this.trick + h / 0.55); }
     if (touching < 2) this.air += h; else { if (this.air > 0.28) this.events.push(['land', clamp(this.fall / 9, 0.15, 1), this.air]); this.air = 0; } this.fall = Math.max(0, -this.v[1]);
     W.forEach((w, i) => {
       if (!w.touch) { w.load = 0; return; }
@@ -94,39 +99,44 @@ export class Kart extends Body {
     });
 
     /* what the driver wants */
-    const limit = GRIP * GRAVITY * 0.86, sharp = Math.min(1 / 8.5, limit / (fast * fast));          // tightest bend the tyres can hold at this speed
+    const limit = GRIP * GRAVITY * 0.86 * Math.min(1, 0.25 + 0.75 * this.firm), sharp = Math.min(1 / 8.5, limit / (fast * fast));          // tightest bend the tyres can hold at this speed
     const heading = Math.atan2(-this.Z[0], -this.Z[2]), way = Math.atan2(road.tx, road.tz); let off = heading - way; off -= Math.round(off / (2 * Math.PI)) * 2 * Math.PI; // off > 0: facing left of the road
     const out = Math.max(0, Math.abs(this.x) - 4.5) * Math.sign(this.x), help = this.assist * (road.curve / clamp(1 - road.curve * this.x, 0.5, 1.6) * Math.cos(off) + clamp(off * 0.055, -0.05, 0.05) - out * 0.006);
     const turn = this.steer * (0.6 + 0.4 * Math.abs(this.steer));                                    // gentle near the middle, full at the end
-    const bend = clamp(turn * sharp * (1 - 0.25 * this.assist) + help, -1.12 * sharp, 1.12 * sharp);
+    let bend = clamp(turn * sharp * (1 - 0.25 * this.assist) + help, -1.12 * sharp, 1.12 * sharp);
+    // leaning into the bend slides on purpose; while the lean lasts, the wheel makes the slide tighter or wider
+    const lean = this.tilt * Math.sign(this.slide || this.steer) > 0.45 && v > 10 && touching > 2 && !this.spinT;
+    if (lean && this.slide) bend = this.slide * clamp(road.curve * this.slide / clamp(1 - road.curve * this.x, 0.5, 1.6) + (0.42 * this.steer - this.x * 0.03 - Math.sin(Math.atan2(this.v[0] * -road.tz + this.v[2] * road.tx, fast)) * 1.2) * this.slide * sharp, 0.1 * sharp, 1.1 * sharp);
     // a long hard turn makes the rear tyres let go: a power slide. Straighten up and it pays out as turbo
     const want = Math.abs(this.steer) > 0.72 && v > 13 && touching > 2 && Math.abs(bend) > 0.55 * sharp && Math.sign(road.curve) === Math.sign(this.steer) && Math.abs(road.curve) > 0.006, was = this.slide;
-    this.lean = want ? (this.lean || 0) + h : 0; if (this.lean > 0.35) this.slide = Math.sign(this.steer); if (this.slide && (Math.abs(this.steer) < 0.3 || Math.sign(this.steer) !== this.slide || v < 9 || this.spinT || off * this.slide < -1 || Math.abs(road.curve) < 0.003)) this.slide = 0;
-    if (this.slide) this.charge = Math.min(1, this.charge + h / 1.5); else if (was) { if (this.charge > 0.33) { this.push(0.5 + this.charge * 0.9, 0.55 + this.charge * 0.35); this.events.push(['slideTurbo', this.charge]); } this.charge = 0; } else this.charge = 0;
+    this.lean = want || lean && Math.abs(this.steer) > 0.2 && road.curve * this.steer > 0 && Math.abs(road.curve) > 0.006 ? (this.lean || 0) + (lean ? 3 * h : h) : 0; if (!this.slide && this.lean > 0.35) this.slide = Math.sign(this.steer); if (this.slide && (v < 9 || this.spinT || off * this.slide < -1.1 || lean && road.curve * this.slide < 0.003 || !lean && (Math.abs(this.steer) < 0.3 || Math.sign(this.steer) !== this.slide || Math.abs(road.curve) < 0.003))) this.slide = 0;
+    if (this.slide) { this.charge = Math.min(1, this.charge + h / 2.1 * (0.75 + 0.5 * Math.min(1, Math.abs(this.steer)))); const st = this.charge >= 1 ? 3 : this.charge > 0.6 ? 2 : this.charge > 0.25 ? 1 : 0; if (st > this.stage) this.events.push(['stage', st / 3]); this.stage = st; } // the longer the slide, the stronger the turbo: three steps
+    else { if (was) this.settle = 0.5; if (was && this.stage) { this.push([0, 0.6, 1, 1.5][this.stage], [0, 0.6, 0.78, 0.95][this.stage]); this.events.push(['slideTurbo', this.stage / 3]); } this.charge = this.stage = 0; }
 
     // engine and brakes: eases off by itself where the bend ahead is too tight for the speed
-    let goal = this.hold ? 0 : this.top * (1 + 0.32 * this.kick * (this.turbo > 0) + 0.07 * this.draft); if (this.rough) goal *= 1 - 0.3 * this.rough;
-    if (!this.hold) for (const [d, k] of [[2, 1], [10, 1], [20, 1.06], [32, 1.2]]) { const c = Math.abs(track(this.s + d).curve), b = Math.abs(track(this.s + d).bank); goal = Math.min(goal, k * Math.sqrt((GRIP * 0.8 + b) * GRAVITY / Math.max(c, 0.004)) * this.nerve); }
+    let goal = this.hold ? 0 : this.top * (1 + 0.32 * this.kick * (this.turbo > 0) + 0.07 * this.draft); goal *= 1 - drag; if (this.brake > 0.05) goal *= 1 - 0.8 * this.brake;
+    if (!this.hold) for (const [d, k] of [[2, 1], [10, 1], [20, 1.06], [32, 1.2]]) { const c = Math.abs(track(this.s + d).curve), b = Math.abs(track(this.s + d).bank); goal = Math.min(goal, k * Math.sqrt((GRIP * 0.8 * Math.min(1, 0.05 + 0.95 * SURFACES[surface(this.s + d, 0)].grip) + b) * GRAVITY / Math.max(c, 0.004)) * this.nerve); }
     if (this.spinT > 0) goal = 0; else if (Math.abs(off) > 1.2) goal = Math.min(goal, 7);
-    const need = (goal - v) * 3, pull = clamp(need, this.hold ? -30 : -17, this.turbo > 0 ? 24 : 6 + 6 * clamp(1 - v / this.top, 0, 1) + (v < 10 ? 4 : 0)) * MASS;
+    const need = (goal - v) * 3, pull = clamp(need, this.hold ? -30 : -17 - 6 * this.brake, this.turbo > 0 ? 24 : 6 + 6 * clamp(1 - v / this.top, 0, 1) + (v < 10 ? 4 : 0)) * MASS;
 
     /* tyres */
+    const share = lean && this.slide ? clamp(Math.abs(bend) * fast * fast / (GRIP * GRAVITY * 0.86 * this.firm), 0.12, 1) : this.settle > 0 && Math.abs(side) > 1.5 ? 0.45 : 1; this.settle = Math.max(0, this.settle - h); // in a slide on purpose the tyres pull only as hard as the bend needs, so the kart drifts along it instead of cutting in; right after a slide they take hold again gently
     const angle = Math.atan(BASE * bend) + clamp(-Math.atan2(side, fast) * 0.35, -0.3, 0.3), carried = W.reduce((n, w) => n + w.load, 0) || 1, rear = W[2].load + W[3].load || 1;
     W.forEach((w, i) => {
       const front = i < 2; w.turn = front ? clamp(angle + this.steer * 0.16, -0.62, 0.62) : 0;
       if (!w.touch) { w.spin += (w.rate || 0) * h; w.slip *= 0.9; return; }
       const n = w.g.n, a = front ? angle : 0, face = this.out(Math.sin(a), 0, -Math.cos(a)), f = unit(add([...face], n, -dot(face, n))), l = cross(f, n), vp = this.at(w.point), along = dot(vp, f), across = dot(vp, l);
-      const mu = GRIP * w.g.grip * (front ? 1.03 : this.slide ? 0.8 : 1.0) * (this.spinT > 0 ? 0.35 : 1), most = mu * w.load;
-      let Fx = pull < 0 ? pull * w.load / carried : front ? 0 : pull * w.load / rear; Fx = clamp(Fx, -most * 0.9, most * 0.9); if (!pull) Fx = -along * 20;
+      const mu = GRIP * w.g.grip * (w.g.kind === 'water' ? 1.15 - 0.012 * fast : 1) * (front ? 1.03 : this.slide ? 0.8 : 1 - 0.15 * this.brake * Math.abs(this.steer)) * clamp(1.07 - 0.07 * w.load / 600, 0.85, 1.05) * (this.spinT > 0 ? 0.35 : 1), most = mu * w.load; // a tyre pressed twice as hard does not hold quite twice as much; fast through water it swims
+      let Fx = pull < 0 ? pull * w.load / carried : front ? 0 : pull * w.load / rear; w.burn += (clamp((Fx / (most + 1) - 0.8) * 2.5, 0, 1) - w.burn) * Math.min(1, h * 9); Fx *= 1 - 0.15 * w.burn; Fx = clamp(Fx, -most * 0.9, most * 0.9); if (!pull) Fx = -along * 20;
       const slip = Math.atan2(across, Math.abs(along) + 1.2), room = Math.sqrt(Math.max(0, most * most - Fx * Fx));
-      let Fy = -room * Math.sin(1.45 * Math.atan(9 * slip)); const stopIt = Math.abs(across) * w.load / GRAVITY / h * 0.5; Fy = clamp(Fy, -stopIt, stopIt);   // grows with the slip angle, peaks near 10 degrees, then fades: the slide
-      w.slip = Math.max(Math.abs(slip) * Math.min(1, Math.abs(along) / 8), w.slip * 0.85); w.rate = along / RADIUS; w.spin += (w.rate + (!front && (this.slide || this.turbo > 0) ? 12 : 0)) * h;
+      let Fy = -room * Math.sin(1.45 * Math.atan(9 * slip)); const stopIt = Math.abs(across) * w.load / GRAVITY / h * 0.5; Fy = clamp(Fy, -stopIt, stopIt) * share;   // grows with the slip angle, peaks near 10 degrees, then fades: the slide
+      w.slip = Math.max(Math.abs(slip) * Math.min(1, Math.abs(along) / 8), w.slip * 0.85); w.rate = along / RADIUS; w.spin += (w.rate + (front ? 0 : this.slide || this.turbo > 0 ? 12 : 26 * w.burn)) * h;
       const F = f.map((c, k) => c * Fx + l[k] * Fy); this.force(F); const low = add([...w.r], this.Y, -dot(w.r, this.Y) - ARM); add(this.t, cross(low, F));
     });
 
     /* helping hands: keeps the turn the driver asked for, and the kart the right way up */
     const yaw = dot(this.w, this.Y), drift = Math.atan2(side, fast), hang = this.slide ? this.slide * 0.3 : 0;
-    if (touching > 1 && !this.spinT) { const lostWay = clamp((Math.abs(off) - 0.75) * 3, 0, 1), goalYaw = lostWay ? -Math.sign(off) * 3.2 * lostWay - (1 - lostWay) * bend * v : -(bend * v) - (this.slide ? (drift + hang) * 2.6 : drift * 0.8); add(this.t, this.Y, clamp((goalYaw - yaw) * 11, -45, 45) * IN[1] * (lostWay ? 1 : Math.min(1, fast / 6))); }
+    if (touching > 1 && !this.spinT) { const lostWay = clamp((Math.abs(off) - 0.75) * 3, 0, 1), goalYaw = lostWay ? -Math.sign(off) * 3.2 * lostWay - (1 - lostWay) * bend * v : -(bend * v) - (this.slide ? (drift + hang) * 2.6 : drift * (this.settle > 0 ? 4 : 0.8)); add(this.t, this.Y, clamp((goalYaw - yaw) * 11, -45, 45) * IN[1] * (lostWay ? 1 : Math.min(1, fast / 6))); }
     if (this.spinT > 0) { this.spinT = Math.max(0, this.spinT - h); add(this.t, this.Y, ((this.spinT > 0.25 ? 11 : 0) - yaw) * 9 * IN[1]); if (!this.spinT) this.w = this.w.map(c => c * 0.2); if (this.spinT < 0.3) add(this.t, [0, 1, 0], off * -30 * IN[1] - yaw * 6 * IN[1]); }
     const up = touching ? unit(upN) : W[0].g.n, tip = cross(this.Y, up), k = touching ? (touching > 2 ? 0 : 30) : 26, flat = add([...this.w], this.Y, -yaw); add(this.t, tip, k * IN[2]); if (!touching || k) add(this.t, flat, -5 * IN[2]); if (!touching) add(this.t, this.Y, (-(this.steer * 0.7) - yaw) * 2 * IN[1]);
     this.force(this.v.map(c => c * -0.012 * len(this.v) * 4));                                      // air
@@ -146,7 +156,7 @@ export class Kart extends Body {
     this.stuck = idle ? this.stuck + h : 0; if (lost || this.stuck > 1.8 || !isFinite(this.p[0] + this.q[0])) { const s = isFinite(this.s) ? this.s : 0; if (!isFinite(this.s)) this.s = 0; this.put(s, clamp(this.x || 0, -4, 4)); this.events.push(['rescue']); }
   }
 }
-Kart.prototype.nerve = 1; Kart.prototype.lean = 0;
+Kart.prototype.nerve = 1; Kart.prototype.lean = 0; Kart.prototype.firm = 1; Kart.prototype.settle = 0;
 
 /* ---------- loose things: coconuts are balls, barrels are two balls joined ---------- */
 export class Thing extends Body {

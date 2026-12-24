@@ -1,6 +1,6 @@
 // The same live room as on claude.ai, for the game on any other address: two pages that type the same code talk to each other directly.
 // A free public service (PeerJS) only introduces them. Only what the karts do is sent, never the camera picture.
-const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js', NAME = 'coconut-karts-v1-';
+const LIB = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js', NAME = 'coconut-karts-v2-';
 const load = () => window.Peer ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = LIB; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('no connection')); }; document.head.append(s); });
 
 export async function meet(code) {
