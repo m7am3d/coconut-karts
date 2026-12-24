@@ -43,7 +43,8 @@ details{margin-top:12px;background:var(--deep);border-radius:13px;padding:0 14px
 @media(max-height:760px){.panel{padding:20px 24px}fieldset{margin-top:8px}.go{margin-top:12px}#code{height:46px}}
 @media(max-height:620px){.panel{padding:16px}h1{font-size:32px}fieldset{margin-top:8px}.go{margin-top:12px}}
 </style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"}}</script>
+<!-- every file carries the version, so old and new copies never mix: raise it everywhere on this page with each update -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","./world.js":"./world.js?v=2.0.2","./physics.js":"./physics.js?v=2.0.2","./race.js":"./race.js?v=2.0.2","./net.js":"./net.js?v=2.0.2","./peer.js":"./peer.js?v=2.0.2","./tracker.js":"./tracker.js?v=2.0.2","./post.js":"./post.js?v=2.0.2","./mirror.js":"./mirror.js?v=2.0.2","./kit.js":"./kit.js?v=2.0.2","./maps.js":"./maps.js?v=2.0.2","./island.js":"./island.js?v=2.0.2","./frost.js":"./frost.js?v=2.0.2","./neon.js":"./neon.js?v=2.0.2","./racers.js":"./racers.js?v=2.0.2","./things.js":"./things.js?v=2.0.2","./effects.js":"./effects.js?v=2.0.2","./assets/sounds.js":"./assets/sounds.js?v=2.0.2","./assets/music.js":"./assets/music.js?v=2.0.2","./assets/frost.js":"./assets/frost.js?v=2.0.2","./assets/neon.js":"./assets/neon.js?v=2.0.2"}}</script>
 </head>
 <body>
 <canvas id="view" aria-label="A kart race"></canvas>
@@ -77,10 +78,11 @@ details{margin-top:12px;background:var(--deep);border-radius:13px;padding:0 14px
 async function mend(text) {
   const say = t => { document.getElementById('load').hidden = false; document.getElementById('loadA').textContent = t; }; let n = 9; try { n = +sessionStorage.getItem('kart-mend') || 0; sessionStorage.setItem('kart-mend', n + 1); } catch {}
   if (n >= 2) return say(text); say('Fetching a missing part');
-  await Promise.all(['game', 'world', 'physics', 'race', 'net', 'peer', 'tracker', 'post', 'mirror', 'kit', 'maps', 'island', 'frost', 'neon', 'racers', 'things', 'effects'].map(f => fetch(f + '.js', { cache: 'reload' }).then(r => r.text()).catch(() => {}))); location.reload();
+  const parts = Object.values(JSON.parse(document.querySelector('script[type=importmap]').textContent).imports).filter(u => u[0] === '.' && !u.includes('assets'));
+  await Promise.all([...parts, document.querySelector('script[type=module]').src].map(u => fetch(u, { cache: 'reload' }).then(r => r.text()).catch(() => {}))); location.reload();
 }
 addEventListener('error', () => { if (!window.kart) mend('Part of the game did not load. Reload the page.'); }); // damaged code counts as an error of the page, not of the script tag
 </script>
-<script type="module" src="game.js" onerror="mend('Part of the game did not load. Reload the page.')"></script>
+<script type="module" src="game.js?v=2.0.2" onerror="mend('Part of the game did not load. Reload the page.')"></script>
 </body>
 </html>
