@@ -72,6 +72,15 @@ details{margin-top:12px;background:var(--deep);border-radius:13px;padding:0 14px
 </section>
 <section class="panel" id="end" hidden><h2 id="endTitle"></h2><div id="endScore"></div><ol id="rank" hidden></ol><p id="endNote"></p><div class="go"><button class="main" id="again">Race again</button><button class="ghost" id="back">Back to start</button></div></section>
 <div id="load"><h2 id="loadA">Building the race</h2><div><span id="bar"></span></div></div>
-<script type="module" src="game.js" onerror="document.getElementById('loadA').textContent='Part of the game did not load. Reload the page.'"></script>
+<script>
+// a part that arrives damaged or out of date can stay in the browser's cache: fetch every part anew and start over, twice at most
+async function mend(text) {
+  const say = t => { document.getElementById('load').hidden = false; document.getElementById('loadA').textContent = t; }; let n = 9; try { n = +sessionStorage.getItem('kart-mend') || 0; sessionStorage.setItem('kart-mend', n + 1); } catch {}
+  if (n >= 2) return say(text); say('Fetching a missing part');
+  await Promise.all(['game', 'world', 'physics', 'race', 'net', 'peer', 'tracker', 'post', 'mirror', 'kit', 'maps', 'island', 'frost', 'neon', 'racers', 'things', 'effects'].map(f => fetch(f + '.js', { cache: 'reload' }).then(r => r.text()).catch(() => {}))); location.reload();
+}
+addEventListener('error', () => { if (!window.kart) mend('Part of the game did not load. Reload the page.'); }); // damaged code counts as an error of the page, not of the script tag
+</script>
+<script type="module" src="game.js" onerror="mend('Part of the game did not load. Reload the page.')"></script>
 </body>
 </html>

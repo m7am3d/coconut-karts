@@ -239,8 +239,8 @@ async function loadMap(id) { // the first visit builds the map, after that it is
     scene.add(world.group); if (world.lights) scene.add(...[world.lights].flat()); scene.background = world.background || new THREE.Color(W.FOG.color); scene.environment = world.environment || null; scene.environmentIntensity = world.environmentIntensity ?? 0.35;
     light(); furnish(); fx.setMap(id); post.grade?.(W.LOOK.grade || {}); post.wet?.(W.LOOK.wet || 0); post.cut(); if (ac) mapSounds(id)?.then(unpack);
     line(); step(0.016); post.render(); $('load').hidden = true;
-  } catch (e) { console.error(e); $('loadA').textContent = 'This map could not load. Reload the page to try again.'; }
-  loading = false; const need = duo?.map || map; if (mode === 'menu' ? map !== W.ID : need !== W.ID) loadMap(need); // chosen again meanwhile
+  } catch (e) { console.error(e); return window.mend('This map could not load. Reload the page to try again.'); } // still counts as loading, so nothing runs half built
+  loading = false; try { sessionStorage.removeItem('kart-mend'); } catch {} const need = duo?.map || map; if (mode === 'menu' ? map !== W.ID : need !== W.ID) loadMap(need); // chosen again meanwhile
 }
 function setMap(id) { map = id; store.set('kart-map', id); pick('map', id); if (mode === 'menu' && world && id !== W.ID) loadMap(id); }
 function setCode(c) { code = c.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); $('code').value = code; if (code.length === 4) store.set('kart-code', code); }
