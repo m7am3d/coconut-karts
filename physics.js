@@ -1,7 +1,7 @@
 // Rigid-body physics. SI units, Y up, a kart faces -Z of its own frame. No drawing here, so it also runs in node for tests.
 // A kart is one solid body on four sprung wheels. Every wheel finds the road under it, its spring carries the weight,
 // and its tyre can only push as hard as the weight on it allows. Slides, weight shift, jumps and landings follow from that.
-import { track, roadTop, wrap, surface, SURFACES, LENGTH, EDGE } from './world.js';
+import { track, roadTop, wrap, surface, SURFACES, LENGTH, EDGE, RAMPS, AIR } from './world.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const GRAVITY = 15;                       // heavier than real, so jumps stay short and snappy
@@ -41,8 +41,8 @@ class Body {
   force(F, r) { add(this.f, F); if (r) add(this.t, cross(r, F)); }
   hit(J, r) { add(this.v, J, 1 / this.m); add(this.w, this.spin(cross(r, J))); }       // instant push
   ease(n, r) { return 1 / this.m + dot(cross(this.spin(cross(r, n)), r), n); }         // how easily a push at r along n moves it
-  move(h) {
-    add(this.v, this.f, h / this.m); this.v[1] -= GRAVITY * h; add(this.w, this.spin(this.t), h); this.f = [0, 0, 0]; this.t = [0, 0, 0];
+  move(h, g = GRAVITY) {
+    add(this.v, this.f, h / this.m); this.v[1] -= g * h; add(this.w, this.spin(this.t), h); this.f = [0, 0, 0]; this.t = [0, 0, 0];
     const fast = len(this.w); if (fast > 25) this.w = this.w.map(c => c * 25 / fast);
     add(this.p, this.v, h); const [x, y, z, w] = this.q, [a, b, c] = this.w, k = h / 2;
     const q = [x + k * (a * w + b * z - c * y), y + k * (b * w + c * x - a * z), z + k * (c * w + a * y - b * x), w - k * (a * x + b * y + c * z)], l = Math.hypot(...q); this.q = q.map(v => v / l); this.axes();
@@ -61,15 +61,15 @@ function bump(a, b, point, n, deep, bounce, rub) { // n points from b to a
 /* ---------- the kart ---------- */
 export class Kart extends Body {
   constructor(id) {
-    super(MASS, IN); this.id = id; this.steer = 0; this.aim = 0; this.go = 0; this.top = 26; this.assist = 0.4; this.hold = true; this.turbo = 0; this.kick = 0; this.draft = 0; this.spinT = 0; this.shield = 0; this.tilt = 0; this.brake = 0; this.trick = 0; this.stage = 0; this.wet = false;
+    super(MASS, IN); this.id = id; this.steer = 0; this.aim = 0; this.go = 0; this.top = 26; this.assist = 0.4; this.hold = true; this.turbo = 0; this.kick = 0; this.draft = 0; this.spinT = 0; this.shield = 0; this.tilt = 0; this.brake = 0; this.trick = 0; this.stage = 0; this.wet = false; this.glide = 0; this.big = 0; this.magnet = 0;
     this.wheels = HUBS.map(() => ({ y: -0.17, turn: 0, spin: 0, load: 0, slip: 0, burn: 0, touch: true, rough: false, was: -0.17 }));
     this.x = 0; this.lap = 0; this.air = 0; this.slide = 0; this.charge = 0; this.stuck = 0; this.gx = this.gy = 0; this.events = [];
   }
-  put(s, x) { const p = track(s), g = roadTop(s, x); this.s = wrap(s); this.x = x; this.p = [p.x - p.tz * x, g + 0.46, p.z + p.tx * x]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; const a = Math.atan2(-p.tx, -p.tz); this.q = [0, Math.sin(a / 2), 0, Math.cos(a / 2)]; this.axes(); this.steer = this.air = this.stuck = this.slide = this.charge = this.spinT = this.trick = this.stage = 0; this.turbo = this.kick = 0; this.wheels.forEach(w => { w.y = w.was = -0.17; }); }
+  put(s, x) { const p = track(s), g = roadTop(s, x); this.s = wrap(s); this.x = x; this.p = [p.x - p.tz * x, g + 0.46, p.z + p.tx * x]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; const a = Math.atan2(-p.tx, -p.tz); this.q = [0, Math.sin(a / 2), 0, Math.cos(a / 2)]; this.axes(); this.steer = this.air = this.stuck = this.slide = this.charge = this.spinT = this.trick = this.stage = this.glide = 0; this.turbo = this.kick = 0; this.wheels.forEach(w => { w.y = w.was = -0.17; }); }
   get speed() { return -dot(this.v, this.Z); }
   // straightening up after a long slide, a pad or a crate: a push for some seconds
   push(secs, strength = 1) { this.turbo = Math.max(this.turbo, secs); this.kick = Math.max(this.kick, strength); }
-  whirl() { if (this.shield > 0) { this.shield = 0; this.events.push(['pop']); return false; } if (this.spinT > 0) return false; this.spinT = 1.1; this.turbo = 0; this.v[1] += 3.4; this.v[0] *= 0.55; this.v[2] *= 0.55; this.events.push(['whirl']); return true; }
+  whirl() { if (this.big > 0) return false; if (this.shield > 0) { this.shield = 0; this.events.push(['pop']); return false; } if (this.spinT > 0) return false; this.spinT = 1.1; this.turbo = 0; this.v[1] += 3.4; this.v[0] *= 0.55; this.v[2] *= 0.55; this.events.push(['whirl']); return true; }
 
   // a stunt in the air, started by the driver: land it and it pays out as turbo
   stunt() { if (this.air < 0.06 || this.trick || this.spinT > 0) return false; this.trick = 0.001; this.events.push(['trick']); return true; }
@@ -77,7 +77,7 @@ export class Kart extends Body {
   drive(h) {
     const here = locate(this.p[0], this.p[2], this.s), road = here.p, before = this.s; let ds = here.s - before; if (ds > LENGTH / 2) this.lap--; else if (ds < -LENGTH / 2) this.lap++; this.s = here.s; this.x = here.x;
     const v = this.speed, fast = Math.max(Math.abs(v), 1), side = dot(this.v, this.X);
-    this.turbo = Math.max(0, this.turbo - h); if (!this.turbo) this.kick = 0; this.shield = Math.max(0, this.shield - h);
+    this.turbo = Math.max(0, this.turbo - h); if (!this.turbo) this.kick = 0; this.shield = Math.max(0, this.shield - h); this.big = Math.max(0, this.big - h); this.magnet = Math.max(0, this.magnet - h);
     this.steer += clamp(this.aim - this.steer, -h * 7, h * 7);                                       // hands take a moment to turn the wheel
 
     /* wheels: springs first, because the tyres need to know the weight on them */
@@ -91,6 +91,7 @@ export class Kart extends Body {
     if (wet && !this.wet && v > 7) this.events.push(['splash', clamp(v / 26, 0.2, 1)]); this.wet = wet > 0;
     if (this.trick) { if (touching > 1) { if (this.trick > 0.8) { this.push(1.2, 0.85); this.events.push(['trickDone']); } this.trick = 0; } else this.trick = Math.min(1, this.trick + h / 0.55); }
     if (touching < 2) this.air += h; else { if (this.air > 0.28) this.events.push(['land', clamp(this.fall / 9, 0.15, 1), this.air]); this.air = 0; } this.fall = Math.max(0, -this.v[1]);
+    if (this.glide) { this.glide += h; if (touching > 1 || this.spinT > 0) { this.glide = 0; this.events.push(['folded']); } } else if (touching < 2 && this.air > 0.1 && v > 10 && !this.spinT && RAMPS.some(r => r.glide && wrap(this.s - r.s) > r.length - 2 && wrap(this.s - r.s) < r.length + 14)) { this.glide = h; this.events.push(['glide']); } // the glider opens by itself off a big ramp
     W.forEach((w, i) => {
       if (!w.touch) { w.load = 0; return; }
       const point = add([...w.r], this.Y, w.y - TOP - RADIUS), vp = this.at(point), into = -dot(vp, w.g.n), mate = W[i ^ 1];
@@ -139,10 +140,19 @@ export class Kart extends Body {
     if (touching > 1 && !this.spinT) { const lostWay = clamp((Math.abs(off) - 0.75) * 3, 0, 1), goalYaw = lostWay ? -Math.sign(off) * 3.2 * lostWay - (1 - lostWay) * bend * v : -(bend * v) - (this.slide ? (drift + hang) * 2.6 : drift * (this.settle > 0 ? 4 : 0.8)); add(this.t, this.Y, clamp((goalYaw - yaw) * 11, -45, 45) * IN[1] * (lostWay ? 1 : Math.min(1, fast / 6))); }
     if (this.spinT > 0) { this.spinT = Math.max(0, this.spinT - h); add(this.t, this.Y, ((this.spinT > 0.25 ? 11 : 0) - yaw) * 9 * IN[1]); if (!this.spinT) this.w = this.w.map(c => c * 0.2); if (this.spinT < 0.3) add(this.t, [0, 1, 0], off * -30 * IN[1] - yaw * 6 * IN[1]); }
     const up = touching ? unit(upN) : W[0].g.n, tip = cross(this.Y, up), k = touching ? (touching > 2 ? 0 : 30) : 26, flat = add([...this.w], this.Y, -yaw); add(this.t, tip, k * IN[2]); if (!touching || k) add(this.t, flat, -5 * IN[2]); if (!touching) add(this.t, this.Y, (-(this.steer * 0.7) - yaw) * 2 * IN[1]);
+    if (touching < 2 && v > 8 && !this.spinT && (this.glide || AIR < 10 && this.air > 0.1)) this.soar(h, v, off, road, this.glide ? 1 : 0.6); // long flights can be steered, and follow the road
     this.force(this.v.map(c => c * -0.012 * len(this.v) * 4));                                      // air
     this.gx += (-yaw * v / 10 - this.gx) * h * 10; this.gy += (carried / MASS / GRAVITY - 1 - this.gy) * h * 14;
     this.drift = drift; this.pull = pull / MASS; this.bend = bend; this.off = off;
   }
+  // under the glider: the wheel turns the flight, the kart follows its nose and keeps its speed
+  soar(h, v, off, road, strength) {
+    const lane = clamp(this.x, -9, 9), bend = this.steer / 38 * strength + road.curve / clamp(1 - road.curve * this.x, 0.5, 1.6) - clamp(off, -0.6, 0.6) * -0.02 - Math.max(0, Math.abs(lane) - 5) * Math.sign(lane) * 0.008, fast = Math.hypot(this.v[0], this.v[2]) || 1, yaw = dot(this.w, this.Y);
+    const k = Math.min(1, h * 6), x = this.v[0] / fast * (1 - k) - this.Z[0] * k, z = this.v[2] / fast * (1 - k) - this.Z[2] * k, l = Math.hypot(x, z) || 1; // the flight turns to where the nose points
+    this.v[0] = x / l * fast; this.v[2] = z / l * fast; add(this.t, this.Y, clamp((-(bend * v) - yaw) * 10, -35, 35) * IN[1]);
+    if (this.glide) { this.v[1] = Math.max(this.v[1], -7); add(this.v, this.Z, -clamp(this.top * 1.04 - v, -4, 5) * h); }
+  }
+  get weight() { return this.touching > 1 ? GRAVITY : this.glide > 0 && this.glide < 3.2 ? Math.min(4.6, AIR * 0.62) : AIR; } // on the road the karts hold on everywhere the same; in the air each map has its own gravity
   // barrier posts of the track edge, the ground under a tipped kart, and rescue
   fence(h) {
     let hard = 0, sideHit = 0;
@@ -163,7 +173,7 @@ export class Thing extends Body {
   constructor(kind, s, x) { const ball = kind === 'coconut'; super(ball ? 11 : 16, ball ? [0.8, 0.8, 0.8] : [2.1, 1.4, 2.1]); this.kind = kind; this.r = 0.42; this.balls = ball ? [[0, 0, 0]] : [[0, -0.15, 0], [0, 0.15, 0]]; this.home = { s, x }; this.reset(); }
   reset() { const { s, x } = this.home, p = track(s); this.s = s; this.p = [p.x - p.tz * x, roadTop(s, x) + 0.42 + (this.kind === 'barrel' ? 0.15 : 0), p.z + p.tx * x]; this.v = [0, 0, 0]; this.w = [0, 0, 0]; this.q = [0, 0, 0, 1]; this.axes(); this.awake = false; this.idle = 0; this.gone = 0; }
   live(h) {
-    if (!this.awake) return; this.move(h); const wet = Math.exp(-h * 0.25); this.v = this.v.map(c => c * wet); this.w = this.w.map(c => c * Math.exp(-h * 0.7));
+    if (!this.awake) return; this.move(h, AIR); const wet = Math.exp(-h * 0.25); this.v = this.v.map(c => c * wet); this.w = this.w.map(c => c * Math.exp(-h * 0.7));
     for (const b of this.balls) { const c = add(this.out(...b), this.p), g = ground(c[0], c[2], this.s); this.s = g.s; if (Math.abs(g.x) > EDGE + 0.2 && c[1] > g.h + 1) { this.over = true; } // flew over the barrier: gone until the next lap
       const low = g.h + this.r - c[1]; if (low > 0) bump(this, null, add([...c], g.n, -this.r), g.n, low, 0.45, 0.6);
       const deep = Math.abs(g.x) + this.r - EDGE; if (deep > 0 && !this.over) { const s = Math.sign(g.x), n = [g.p.tz * s, 0, -g.p.tx * s]; bump(this, null, add([...c], n, -this.r), n, deep, 0.5, 0.3); } }
@@ -181,11 +191,12 @@ function closest(a, b) { // nearest points of two kart bars
 export function simulate(karts, things, dt) {
   const n = Math.max(1, Math.ceil(dt * 125)), h = dt / n;
   for (let k = 0; k < n; k++) {
-    for (const a of karts) { a.drive(h); a.move(h); a.fence(h); }
+    for (const a of karts) { a.drive(h); a.move(h, a.weight); a.fence(h); }
     for (let i = 0; i < karts.length; i++) for (let j = i + 1; j < karts.length; j++) {
       const a = karts[i], b = karts[j]; if (Math.abs(a.p[0] - b.p[0]) > 2.4 || Math.abs(a.p[2] - b.p[2]) > 2.4 || Math.abs(a.p[1] - b.p[1]) > 1) continue;
-      const [ca, cb] = closest(a, b), d = sub(ca, cb), l = len(d), deep = 2 * WIDE - l; if (deep <= 0 || l < 1e-4) continue;
-      const nn = unit([d[0], d[1] * 0.2, d[2]]), hard = bump(a, b, ca.map((c, m) => (c + cb[m]) / 2), nn, deep, 0.45, 0.15); if (hard > 0.8) { a.events.push(['kart', clamp(hard / 8, 0.1, 1), b]); b.events.push(['kart', clamp(hard / 8, 0.1, 1), a]); }
+      const [ca, cb] = closest(a, b), d = sub(ca, cb), l = len(d), deep = WIDE * (2 + 0.55 * ((a.big > 0) + (b.big > 0))) - l; if (deep <= 0 || l < 1e-4) continue;
+      const nn = unit([d[0], d[1] * 0.2, d[2]]); for (const q of [a, b]) if (q.big > 0) q.m = MASS * 5; /* a giant is five times as heavy */ const hard = bump(a, b, ca.map((c, m) => (c + cb[m]) / 2), nn, deep, 0.45, 0.15); a.m = b.m = MASS; if (!a.big !== !b.big) (a.big ? b : a).events.push(['flat', 1, a.big ? a : b]); 
+      if (hard > 0.8) { a.events.push(['kart', clamp(hard / 8, 0.1, 1), b]); b.events.push(['kart', clamp(hard / 8, 0.1, 1), a]); }
     }
     for (const t of things) {
       t.live(h); if (t.gone) continue;

@@ -57,7 +57,7 @@ export function makeLive(renderer, scene, size = 96) {
   return {
     reset() { n = 0; tagged = 0; liveUniforms.uLiveOn.value = 0; },
     step(at, skip) {
-      if (n >= 6 && (rest = !rest)) return; // one side every second frame
+      if (n >= 6) { liveUniforms.uLive.value = target.texture; liveUniforms.uLiveOn.value = 1; if (rest = !rest) return; } // one side every second frame
       if (tagged-- <= 0) { tag(skip); tagged = 120; }
       cube.position.set(at.x, at.y + 0.9, at.z); cube.updateMatrixWorld(true);
       const { shadowMap, autoClear } = renderer, shadows = shadowMap.autoUpdate, auto = scene.matrixWorldAutoUpdate, on = mirrorUniforms.uMirrorOn.value; shadowMap.autoUpdate = false; scene.matrixWorldAutoUpdate = n < 6; mirrorUniforms.uMirrorOn.value = 0; renderer.autoClear = true;

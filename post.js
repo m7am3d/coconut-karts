@@ -106,6 +106,8 @@ void main(){
 }`;
 
 const FINAL = `${BLUR}${SAFE}
+uniform vec2 origin;
+#define PX (gl_FragCoord.xy-origin)
 uniform sampler2D tMap,tBloom,tLens,tKept,tShafts;uniform highp sampler2D tAO,tDepth;uniform vec2 texel,nearFar;uniform float frame,aspect,speed,wet,time,bloom,vignette,saturation,contrast;uniform vec3 shafts,shadows,lights;
 // drops on the glass: xy = how far they bend the view, z = how much drop there is
 vec3 drops(vec2 uv){
@@ -129,14 +131,14 @@ float shade(ivec2 p,float z){
 }
 #endif
 void main(){
-  ivec2 p=ivec2(gl_FragCoord.xy),top=textureSize(tMap,0)-1;vec2 uv=gl_FragCoord.xy*texel;
+  ivec2 p=ivec2(PX),top=textureSize(tMap,0)-1;vec2 uv=PX*texel;
   vec3 c=safe(texelFetch(tMap,p,0).rgb);
 
   vec3 glass=vec3(0.);if(wet>0.)glass=drops(uv);
   float l=luma(c),m=l/(1.+l),a=squash(p+ivec2(1,0),top),b=squash(p-ivec2(1,0),top),d=squash(p+ivec2(0,1),top),e=squash(p-ivec2(0,1),top);
   float low=min(m,min(min(a,b),min(d,e))),high=max(m,max(max(a,b),max(d,e)));
   if(high-low<.005){ // smooth sky: spread the steps of the compact colour format
-    float t=hash(gl_FragCoord.xy+frame*5.3)*6.28318;vec2 o=vec2(cos(t),sin(t))*texel*9.;
+    float t=hash(PX+frame*5.3)*6.28318;vec2 o=vec2(cos(t),sin(t))*texel*9.;
     vec3 wide=(texture2D(tMap,uv+o).rgb+texture2D(tMap,uv-o).rgb)*.5;c=mix(c,wide,step(abs(wide-c),c*.025));
   }
   float crisp=clamp(m+(m-(a+b+d+e)*.25)*.45,low,high);
@@ -144,7 +146,7 @@ void main(){
 
   if(speed>0.){ // towards the edges the picture is drawn out
     vec2 out2=uv-vec2(.5,.54);float far=smoothstep(.25,1.,length(out2*vec2(min(aspect,1.8)/1.8,out2.y<0.?.45:.9)*2.)); // less below the middle, where the player's kart is
-    if(far>0.){vec3 sum=vec3(0.);float j=hash(gl_FragCoord.xy+frame*3.1);for(float i=0.;i<8.;i++)sum+=texture2D(tKept,uv-out2*speed*far*.11*(i+j)/8.).rgb;c=mix(c,sum/8.,min(1.,far*speed*2.5));}
+    if(far>0.){vec3 sum=vec3(0.);float j=hash(PX+frame*3.1);for(float i=0.;i<8.;i++)sum+=texture2D(tKept,uv-out2*speed*far*.11*(i+j)/8.).rgb;c=mix(c,sum/8.,min(1.,far*speed*2.5));}
   }
   #ifdef FULL
   float z=nearFar.x*nearFar.y/(nearFar.y-texelFetch(tDepth,p,0).r*(nearFar.y-nearFar.x)),ao=shade(p,z);ao=mix(ao,1.,smoothstep(.5,2.6,l)*.55); // sunlit surfaces keep most of their light
@@ -168,7 +170,7 @@ void main(){
   c=toneMapping(c);
   #endif
   c=linearToOutputTexel(vec4(c,1.)).rgb;
-  vec2 s=gl_FragCoord.xy+vec2(frame*37.,frame*17.);float n=hash(s)+hash(s+71.7)-1.,y=luma(c);
+  vec2 s=PX+vec2(frame*37.,frame*17.);float n=hash(s)+hash(s+71.7)-1.,y=luma(c);
   gl_FragColor=vec4(c+n*(1.+3.2*y*(1.-y))/255.,1.);
 }`;
 
@@ -213,7 +215,7 @@ export function makePost(renderer, scene, camera) {
     lensIn: pass(LENS_IN, { tMap: u(hdr.texture), tAO: u(aoB.texture), texel: hdrTexel, focus: focusAt }),
     lens: pass(LENS, { tMap: u(lensA.texture), texel: halfTexel, reach: u(1) }),
   };
-  const finalUniforms = { focus: focusAt, tMap: u(hdr.texture), tBloom: u(bloom[0].texture), tLens: u(lensB.texture), tAO: u(aoB.texture), tDepth: u(depth), texel: hdrTexel, nearFar, frame: u(0), aspect: u(1),
+  const finalUniforms = { focus: focusAt, tMap: u(hdr.texture), tBloom: u(bloom[0].texture), tLens: u(lensB.texture), tAO: u(aoB.texture), tDepth: u(depth), texel: hdrTexel, nearFar, origin: u(new THREE.Vector2()), frame: u(0), aspect: u(1),
     tKept: u(keptMap), tShafts: u(shaftsAt.texture), speed: u(0), wet: u(0), time: u(0), shafts: u(new THREE.Color(0, 0, 0)), bloom: u(0.05), vignette: u(1), saturation: u(1), contrast: u(0), shadows: u(new THREE.Vector3()), lights: u(new THREE.Vector3()) };
   const final = [{}, { FULL: 1 }, { FULL: 1, LENS: 1 }].map(defines => pass(FINAL, finalUniforms, { defines, toneMapped: true }));
 
@@ -223,16 +225,16 @@ export function makePost(renderer, scene, camera) {
 
   // what the mirrors of the next frame look into
   const eye = new THREE.Vector3(), ahead = new THREE.Vector3(), oldEye = new THREE.Vector3(1e9, 0, 0), oldAhead = new THREE.Vector3(), at = new THREE.Vector3(); let followed = [], before = [], known = false; const live = makeLive(renderer, scene);
-  mu.uMirrorMap.value = keptMap; mu.uMirrorZ.value = zMap; mu.uMirrorOn.value = 0;
+  const mine = { view: new THREE.Matrix4(), lens: new THREE.Vector2(1, 1), size: new THREE.Vector2(1, 1) }; mu.uMirrorOn.value = 0; // each picture on the screen has its own mirrors
   function look() { // before the scene is drawn: has the camera jumped, and how far did the karts move
     camera.updateMatrixWorld(); eye.setFromMatrixPosition(camera.matrixWorld); camera.getWorldDirection(ahead);
     if (eye.distanceToSquared(oldEye) > 36 || ahead.dot(oldAhead) < 0.8) known = false; oldEye.copy(eye); oldAhead.copy(ahead);
-    mu.uMirrorOn.value = known && quality > 0 ? 1 : 0;
+    mu.uMirrorOn.value = known && quality > 0 ? 1 : 0; mu.uMirrorMap.value = keptMap; mu.uMirrorZ.value = zMap; mu.uMirrorView.value.copy(mine.view); mu.uMirrorLens.value.copy(mine.lens); mu.uMirrorSize.value.copy(mine.size); mu.uMirrorSteps.value = quality === 2 ? 9 : 6;
     let n = 0; followed.forEach((f, i) => { // only the ones near enough to notice
       at.copy(f.isObject3D ? f.position : f); const old = before[i] ||= at.clone(); if (n < MOVERS && at.distanceToSquared(eye) < 3600) { const m = mu.uMirrorMove.value[n].subVectors(at, old); if (m.lengthSq() > 9) m.set(0, 0, 0); mu.uMirrorAt.value[n++].copy(at); } old.copy(at); }); mu.uMirrorCount.value = n;
   }
   function keep() {
-    const e = camera.projectionMatrix.elements; mu.uMirrorView.value.copy(camera.matrixWorldInverse); mu.uMirrorLens.value.set(e[0], e[5]); mu.uMirrorSteps.value = quality === 2 ? 9 : 6; known = true;
+    const e = camera.projectionMatrix.elements; mine.view.copy(camera.matrixWorldInverse); mine.lens.set(e[0], e[5]); known = true;
   }
 
   let style = GRADES.plain;
@@ -263,11 +265,11 @@ export function makePost(renderer, scene, camera) {
   }
 
   return {
-    render() {
+    render(part = null) { // part: { x, w, h } in page pixels when this picture fills only a part of the canvas
       const { info, autoClear } = renderer, auto = info.autoReset;
-      info.autoReset = false; info.reset(); // so renderer.info covers the whole frame
-      look();
-      if (quality === 0) { liveUniforms.uLiveOn.value = 0; renderer.setRenderTarget(null); renderer.render(scene, camera); info.autoReset = auto; return; }
+      info.autoReset = false; if (!part?.x) info.reset(); // so renderer.info covers the whole frame
+      look(); renderer.setRenderTarget(null); if (part) { renderer.setViewport(part.x, 0, part.w, part.h); renderer.setScissor(part.x, 0, part.w, part.h); } renderer.setScissorTest(!!part); finalUniforms.origin.value.set(part ? Math.floor(part.x * renderer.getPixelRatio()) : 0, 0);
+      if (quality === 0) { liveUniforms.uLiveOn.value = 0; renderer.render(scene, camera); info.autoReset = auto; return; }
       hdr.resolveDepthBuffer = true;
       const kart = followed[0]; if (quality === 2 && kart && scene.environment) live.step(kart.isObject3D ? kart.position : kart, followed); else liveUniforms.uLiveOn.value = 0;
       renderer.setRenderTarget(hdr); renderer.render(scene, camera);
@@ -279,7 +281,7 @@ export function makePost(renderer, scene, camera) {
     },
     setSize(w, h, pixelRatio = 1) {
       const W = Math.max(1, Math.floor(w * pixelRatio)), H = Math.max(1, Math.floor(h * pixelRatio)), hw = Math.ceil(W / 2), hh = Math.ceil(H / 2);
-      hdr.setSize(W, H); known = false; mu.uMirrorSize.value.set(hw, hh); for (const t of [half, aoA, aoB, lensA, lensB]) t.setSize(hw, hh);
+      hdr.setSize(W, H); known = false; mine.size.set(hw, hh); for (const t of [half, aoA, aoB, lensA, lensB]) t.setSize(hw, hh);
       bloom.forEach((t, i) => t.setSize(Math.ceil(W / (4 << i)), Math.ceil(H / (4 << i))));
       hdrTexel.value.set(1 / W, 1 / H); halfTexel.value.set(1 / hw, 1 / hh); full.value.set(W, H); finalUniforms.aspect.value = W / H; shaftsAt.setSize(Math.ceil(W / 4), Math.ceil(H / 4));
     },

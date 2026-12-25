@@ -9,14 +9,14 @@ export class Link {
   async open(hello, code) {
     this.on = true; this.fail = false; this.mate = null; this.seen = null; this.off = 0; this.rtt = 0; this.marks = []; this.sent = 0; this.with = null; this.heard = null; const turn = this.turn = {};
     this.room = null; const room = await (window.claude ? window.claude.use('room') : meet(code)).catch(() => null); if (this.turn !== turn || !this.on) { if (!window.claude) room?.onPeers(() => {})(); return; } this.room = room; if (!this.room) { this.fail = true; return; }
-    this.say({ ...hello, duo: 1, with: null, ready: 0, go: null, k: null, a: null });
+    this.say({ ...hello, duo: 3, with: null, ready: 0, go: null, k: null, a: null });
     this.stop = this.room.onPeers(({ peers }) => this.look(peers), () => { this.fail = true; this.lose(); });
   }
   close() { if (!this.on) return; this.on = false; this.turn = null; this.stop?.(); this.stop = null; this.mate = null; this.room?.presence({ duo: null, with: null, ready: null, go: null, k: null, a: null, c: null, e: null }).catch(() => {}); }
   say(patch) { const now = performance.now(); this.sent = now; this.room?.presence({ ...patch, c: Math.round(now), e: this.heard ? [this.heard.c, Math.round(now - this.heard.at)] : null }).catch(() => {}); }
   look(peers) {
     const me = peers.find(p => p.sameTab); if (!me || !this.on) return; this.id = me.peer; const now = performance.now();
-    const all = peers.filter(p => !p.sameTab && p.kind === 'viewer' && p.presence.duo === 1);
+    const all = peers.filter(p => !p.sameTab && p.kind === 'viewer' && p.presence.duo === 3);
     if (this.mate) { const m = all.find(p => p.peer === this.mate); if (m && m.presence.with === this.id) { this.back = now; return this.hear(m.presence); } if (m || peers.some(p => p.peer === this.mate)) this.lose(); return; }
     const free = all.filter(p => p.presence.with == null || p.presence.with === this.id).sort((a, b) => a.peer < b.peer ? -1 : 1)[0], pick = free ? free.peer : null;
     if (pick !== this.with) { this.with = pick; this.say({ with: pick }); }

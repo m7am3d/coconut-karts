@@ -11,11 +11,12 @@ export function noise(x, y) { const i = Math.floor(x), j = Math.floor(y), a = x 
 /* ---------- the tyres' view of the ground: grip, how much it slows the kart, and which sound and dust it makes ---------- */
 export const SURFACES = {
   dirt: { grip: 1, drag: 0 }, stone: { grip: 1.03, drag: 0 }, wood: { grip: 0.93, drag: 0 }, snow: { grip: 0.86, drag: 0.01 }, ice: { grip: 0.5, drag: 0 }, tarmac: { grip: 1.04, drag: 0 }, metal: { grip: 0.94, drag: 0 },
+  sand: { grip: 0.84, drag: 0.02 }, glass: { grip: 0.97, drag: 0 },
   water: { grip: 0.66, drag: 0.1 },                                                     // a puddle
-  grass: { grip: 0.72, drag: 0.3, rough: 1 }, powder: { grip: 0.66, drag: 0.36, rough: 1 }, kerb: { grip: 0.9, drag: 0.12, rough: 1 },   // the verges, HALF..EDGE
+  grass: { grip: 0.72, drag: 0.3, rough: 1 }, powder: { grip: 0.66, drag: 0.36, rough: 1 }, scrub: { grip: 0.74, drag: 0.28, rough: 1 }, dust: { grip: 0.72, drag: 0.28, rough: 1 }, kerb: { grip: 0.9, drag: 0.12, rough: 1 },   // the verges, HALF..EDGE
 };
 
-/* ---------- the three maps. Points: x, z, height. Places on the lap are fractions of its length ---------- */
+/* ---------- the maps. Points: x, z, height. Places on the lap are fractions of its length ---------- */
 const six = l => l.flatMap(([k, x, dx]) => Array.from({ length: 6 }, (_, i) => [k, x + dx * i, i * 4.5]));
 export const MAPS = {
   island: {
@@ -45,12 +46,31 @@ export const MAPS = {
     fruit: six([[0.02, 0, 0], [0.09, 3, -0.4], [0.14, -3, 0.6], [0.215, 3, -0.6], [0.28, 0, 0], [0.355, 3, -0.6], [0.435, -3, 0.6], [0.535, -2, 0.4], [0.58, 0, 0], [0.70, 3, -0.6], [0.775, -3, 0.5], [0.83, 0, 0], [0.96, 0, 0]]),
     loose: [[0.175, 'barrel', [[0, 6], [1.1, 6.9], [0, 7.8]]], [0.375, 'coconut', [[0, -2], [3, 2.4], [6, -0.5]]], [0.515, 'barrel', [[0, -6], [1.1, -6.9], [0, -7.8]]], [0.695, 'barrel', [[0, 0.6], [1.2, -0.4], [1.2, 1.6]]], [0.815, 'coconut', [[0, -1], [3, 1.6], [6, -2.6], [9, 2.8]]]],
   },
+  canyon: { // red rock canyons in warm evening light where friendly dinosaurs live: river valley, climb to a table mountain, a glide off its edge, hot springs with geysers
+    name: 'Dino Canyon', look: { sun: [-0.5, 0.52, 0.42], sunColor: 0xffd9a0, sunPower: 4.6, sky: 0x9fd0ff, ground: 0xb06a3c, fill: 1.35, fog: { color: 0xf0cfa4, near: 150, far: 1000 }, exposure: 0.92 },
+    points: [[-60, 160, 4], [20, 162, 4], [92, 150, 5], [142, 110, 8], [150, 52, 12], [112, 8, 16], [60, -18, 19], [48, -68, 22], [84, -114, 25], [68, -166, 27.5], [10, -186, 29], [-46, -164, 29.5], [-78, -116, 28], [-72, -58, 19], [-90, -6, 11], [-144, 14, 8], [-196, -12, 7], [-246, 16, 7], [-252, 74, 6], [-206, 108, 5], [-150, 120, 4], [-108, 148, 4]],
+    base: 'dirt', verge: 'scrub', zones: [[0.955, 0.045, 'stone'], [0.225, 0.315, 'stone'], [0.70, 0.86, 'sand']], flat: [], ramps: [[0.185, 9, 1.6], [0.586, 11, 2.3, 1]], humps: [0.40, 40, 0.42, 4],
+    puddles: [[0.075, 2.8, 2.1, 5], [0.118, -2.6, 2.3, 4.8], [0.895, 2.6, 2.2, 5]], geysers: [[0.735, -3], [0.765, 3], [0.80, 0]], sky: [[0.605, -1.5, 4.6], [0.614, 0.5, 4.8], [0.623, 2.5, 4.4], [0.632, 1, 3.6]],
+    pads: [[0.055, 0], [0.165, 0], [0.30, -3], [0.30, 3], [0.46, 0], [0.568, 0], [0.70, 0], [0.845, 3], [0.93, -3]], crates: [0.10, 0.27, 0.49, 0.685, 0.875],
+    fruit: six([[0.02, 0, 0], [0.085, -3, 0.5], [0.14, 3, -0.6], [0.24, -3, 0.6], [0.335, 3, -0.6], [0.375, 0, 0], [0.445, -3, 0.6], [0.52, 0, 0], [0.67, 3, -0.6], [0.75, 0, 0], [0.82, -3, 0.6], [0.905, -3, 0.5], [0.96, 0, 0]]),
+    loose: [[0.13, 'coconut', [[0, -2], [3, 2.4], [6, -0.5]]], [0.285, 'barrel', [[0, 6], [1.1, 6.9], [0, 7.8]]], [0.43, 'coconut', [[0, -1], [3, 1.6], [6, -2.6], [9, 2.8]]], [0.695, 'barrel', [[0, -6], [1.1, -6.9], [0, -7.8]]], [0.915, 'barrel', [[0, 0.6], [1.2, -0.4], [1.2, 1.6]]]],
+  },
+  moon: { // a toy-like base on the moon, the Earth in a starry sky: glowing road over craters. On the road the karts hold on as usual, in the air everything falls slowly
+    name: 'Moon Base', look: { sun: [0.55, 0.5, 0.45], sunColor: 0xfff4e4, sunPower: 4.4, sky: 0x7f8cff, ground: 0x6a5f9c, fill: 1.0, fog: { color: 0x1a1740, near: 160, far: 1100 }, exposure: 1.0 }, air: 6.5,
+    points: [[-60, 150, 8], [20, 150, 8], [96, 140, 9], [150, 96, 12], [162, 32, 16], [130, -26, 20], [148, -84, 24], [120, -140, 28], [58, -158, 31], [6, -124, 32], [-6, -64, 28], [-52, -26, 21], [-110, -36, 16], [-150, -84, 14], [-208, -98, 13], [-252, -52, 12], [-240, 10, 11], [-192, 50, 10], [-184, 104, 9], [-128, 142, 8]],
+    base: 'glass', verge: 'dust', zones: [[0.29, 0.42, 'metal'], [0.70, 0.80, 'sand']], flat: [[0.29, 0.42, 25]], decks: [[0.29, 0.42]], ramps: [[0.17, 9, 1.4], [0.53, 11, 2.2, 1], [0.835, 9, 1.4]], humps: [0.725, 40, 0.36, 4],
+    puddles: [], geysers: [[0.655, 3], [0.68, -3], [0.90, 0]], sky: [[0.549, 1.5, 4.6], [0.557, -0.5, 4.9], [0.565, -2.5, 4.6], [0.573, -1, 3.8]],
+    pads: [[0.05, -3], [0.05, 3], [0.15, 0], [0.31, 0], [0.40, 0], [0.512, 0], [0.64, 0], [0.78, 3], [0.815, 0], [0.945, 0]], crates: [0.10, 0.255, 0.445, 0.615, 0.875],
+    fruit: six([[0.02, 0, 0], [0.075, 3, -0.6], [0.13, -3, 0.6], [0.225, 3, -0.6], [0.275, 0, 0], [0.34, -3, 0.6], [0.38, 3, -0.6], [0.47, 0, 0], [0.59, -3, 0.6], [0.66, 0, 0], [0.75, 3, -0.6], [0.92, -3, 0.6], [0.965, 0, 0]]),
+    loose: [[0.115, 'coconut', [[0, -2], [3, 2.4], [6, -0.5]]], [0.24, 'barrel', [[0, 6], [1.1, 6.9], [0, 7.8]]], [0.46, 'barrel', [[0, -6], [1.1, -6.9], [0, -7.8]]], [0.63, 'coconut', [[0, -1], [3, 1.6], [6, -2.6], [9, 2.8]]], [0.795, 'barrel', [[0, 0.6], [1.2, -0.4], [1.2, 1.6]]]],
+  },
 };
 
 export let ID, MAP, LOOK, SUN, SUN_COLOR, SUN_POWER, SKY_COLOR, GROUND_COLOR, FOG;
 export let LENGTH = 0;                            // metres in one lap (measured flat)
-export let ZONES, RAMPS, HUMPS, PUDDLES, PADS, CRATES, FRUIT, LOOSE, DECKS, TUNNEL; // zones: {a, b, kind}; ramps: {s, length, height}, full road width, karts jump off the end; puddles: {s, x, r, l} r = half width, l = half length; pads: turbo arrows, 3 m wide, 5 m long; crates; fruit; loose things; decks: {a, b} the road stands on pillars here; tunnel: {a, b}
+export let ZONES, RAMPS, HUMPS, PUDDLES, PADS, CRATES, FRUIT, LOOSE, DECKS, TUNNEL, GEYSERS, AIR; // zones: {a, b, kind}; ramps: {s, length, height, glide}, full road width, karts jump off the end, and glide on when glide is set; geysers: {s, x, at} blow for BLOW of every EVERY seconds, 1.8 m wide; AIR: gravity while off the ground; puddles: {s, x, r, l} r = half width, l = half length; pads: turbo arrows, 3 m wide, 5 m long; crates; fruit; loose things; decks: {a, b} the road stands on pillars here; tunnel: {a, b}
 export let RAMP, BRIDGE, TEMPLE, LAGOON, FALLS, VOLCANO; // only on the island
+export const EVERY = 6, BLOW = 1.5, blowing = (g, t) => { if (t <= 0) return 0; const u = (t + g.at) % EVERY; return u < BLOW ? 1 : u > EVERY - 1 ? (u - EVERY + 1) * 0.3 : 0; }; // 1 = the geyser throws karts up, 0..0.3 = it bubbles and is about to
 const N = 1200; let STEP = 1, T = [];
 const f = v => v * LENGTH, between = (s, a, b, soft) => { const d = wrap(s - a), l = wrap(b - a); return d < l ? smooth(0, soft, d) * smooth(0, soft, l - d) : 0; };
 export const within = (s, a, b) => wrap(s - a) < wrap(b - a);
@@ -62,8 +82,9 @@ export function useMap(id) {
   LENGTH = total; STEP = LENGTH / N; T = []; { let k = 0; for (let i = 0; i < N; i++) { const s = i * STEP; while (k + 1 < run.length && run[k + 1] <= s) k++; const a = RAW[k], b = RAW[(k + 1) % RAW.length], e = (k + 1 < run.length ? run[k + 1] : LENGTH) - run[k], t = (s - run[k]) / e; T.push({ x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, y: a[2] + (b[2] - a[2]) * t }); } }
   T.forEach((p, i) => { const a = T[(i + N - 2) % N], b = T[(i + 2) % N], l = Math.hypot(b.x - a.x, b.z - a.z); p.tx = (b.x - a.x) / l; p.tz = (b.z - a.z) / l; p.slope = (b.y - a.y) / l; });
   { const raw = T.map((p, i) => { const a = T[(i + N - 3) % N], b = T[(i + 3) % N]; let d = Math.atan2(b.tz, b.tx) - Math.atan2(a.tz, a.tx); d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; return d / (6 * STEP); }); T.forEach((p, i) => { let c = 0; for (let k = -5; k <= 5; k++) c += raw[(i + k + N) % N]; p.curve = c / 11; }); }
-  ZONES = m.zones.map(([a, b, kind]) => ({ a: f(a), b: f(b), kind })); RAMPS = m.ramps.map(([k, length, height]) => ({ s: f(k), length, height })); HUMPS = m.humps ? { s: f(m.humps[0]), length: m.humps[1], height: m.humps[2], count: m.humps[3] } : { s: 0, length: 0, height: 0, count: 0 };
-  PUDDLES = m.puddles.map(([k, x, r, l]) => ({ s: f(k), x, r, l })); PADS = m.pads.map(([k, x]) => ({ s: f(k), x })); CRATES = m.crates.flatMap(k => [-4.6, -1.5, 1.5, 4.6].map(x => ({ s: f(k), x }))); FRUIT = m.fruit.map(([k, x, on]) => ({ s: f(k) + on, x })); LOOSE = m.loose.flatMap(([k, kind, at]) => at.map(([s, x]) => ({ kind, s: wrap(f(k) + s), x })));
+  ZONES = m.zones.map(([a, b, kind]) => ({ a: f(a), b: f(b), kind })); RAMPS = m.ramps.map(([k, length, height, glide]) => ({ s: f(k), length, height, glide: !!glide })); GEYSERS = (m.geysers || []).map(([k, x], i) => ({ s: f(k), x, at: i * 2.1 })); AIR = m.air || 15; HUMPS = m.humps ? { s: f(m.humps[0]), length: m.humps[1], height: m.humps[2], count: m.humps[3] } : { s: 0, length: 0, height: 0, count: 0 };
+  PUDDLES = m.puddles.map(([k, x, r, l]) => ({ s: f(k), x, r, l })); PADS = m.pads.map(([k, x]) => ({ s: f(k), x })); CRATES = m.crates.flatMap(k => [-4.6, -1.5, 1.5, 4.6].map(x => ({ s: f(k), x }))); FRUIT = [...m.fruit.map(([k, x, on]) => ({ s: f(k) + on, x, up: 0 })), ...(m.sky || []).map(([k, x, up]) => ({ s: f(k), x, up }))]; // up: metres above the road, for the ones to catch while gliding
+  LOOSE = m.loose.flatMap(([k, kind, at]) => at.map(([s, x]) => ({ kind, s: wrap(f(k) + s), x })));
   DECKS = (m.decks || []).map(([a, b]) => ({ a: f(a), b: f(b) })); TUNNEL = m.tunnel ? { a: f(m.tunnel[0]), b: f(m.tunnel[1]) } : null;
   const flat = m.flat.map(([a, b, soft]) => [f(a) - soft, f(b) + soft, soft]);
   T.forEach((p, i) => { let c = 0; for (let k = -14; k <= 14; k++) c += T[(i + k + N) % N].curve; const s = i * STEP; p.bank = clamp(c / 29 * 6.5, -0.17, 0.17); for (const [a, b, soft] of flat) p.bank *= 1 - between(s, a, b, soft); for (const r of RAMPS) p.bank *= 1 - between(s, r.s - 25, r.s + r.length + 45, 25); });
@@ -113,8 +134,18 @@ function frostLand(x, z) { // a wide mountainside that falls from the north west
   const lake = Math.hypot((x + 20) / 1.75, z - 172); y = Math.min(y, 7.4 + 40 * smooth(52, 120, lake)); if (lake < 52) y = 7.4;
   const r = Math.hypot(x + 40, z - 10), far = smooth(270, 520, r) * (z > 150 ? smooth(150, 330, z) * 0.55 + 0.1 : 1); return y + far * (60 + 120 * noise(x / 120 + 7, z / 120) + 60 * noise(x / 47, z / 47 + 5));
 }
+function canyonLand(x, z) { // a wide valley floor between red table mountains
+  const mesa = noise(x / 70 + 11, z / 70), step = smooth(0.42, 0.5, mesa) * 0.5 + smooth(0.62, 0.68, mesa) * 0.5, up = smooth(90, -150, z) * smooth(-200, -60, x), r = Math.hypot(x + 45, z + 10), far = smooth(235, 330, r);
+  return 3 + up * 23 + step * (6 + 8 * smooth(120, -60, z)) + noise(x / 17, z / 17) * 1.8 + far * (26 + 70 * smooth(0.35, 0.6, noise(x / 95 + 3, z / 95)) + 30 * smooth(0.55, 0.62, noise(x / 60, z / 60 + 8)));
+}
+function moonLand(x, z) { // soft hills and round craters with raised rims
+  let y = 6 + smooth(120, -170, z) * 20 * smooth(-190, 40, x) + (noise(x / 60, z / 60) - 0.4) * 10 + noise(x / 16, z / 16) * 1.4; const r = Math.hypot(x + 45, z), far = smooth(250, 480, r) * (24 + 60 * noise(x / 110 + 4, z / 110));
+  for (const [cx, cz, R, d] of CRATERS) { const l = Math.hypot(x - cx, z - cz) / R; if (l < 1.5) y += d * (l < 1 ? l * l * 1.25 - 1 : 0.25 * (1 - smooth(1, 1.5, l))); } return y + far;
+}
+export const CRATERS = [[60, 60, 46, 11], [-60, 62, 34, 8], [60, -70, 42, 12], [-90, -120, 30, 8], [-150, -10, 26, 6], [210, 90, 40, 12], [220, -80, 52, 15], [-60, -210, 48, 12], [-300, -120, 44, 12], [-280, 100, 40, 10], [40, 230, 50, 12], [-160, 210, 40, 9]]; // x, z, radius, depth
 function neonLand(x, z) { return z > 176 + 3 * Math.sin(x / 40) ? -6 : 3.6; } // a level city; the harbour begins behind the boulevard
-export const land = (x, z) => ID === 'frost' ? frostLand(x, z) : ID === 'neon' ? neonLand(x, z) : islandLand(x, z);
+const LANDS = { frost: frostLand, neon: neonLand, canyon: canyonLand, moon: moonLand };
+export const land = (x, z) => (LANDS[ID] || islandLand)(x, z);
 export function groundY(x, z) { // the land shaped to meet the road; the road mesh is separate and lies on top of this
   if (ID === 'island') return islandGround(x, z);
   const n = nearest(x, z), g = land(x, z), edge = roadTop(n.s, clamp(n.x, -EDGE - 2, EDGE + 2)) - 0.12 - ramp(n.s); let e = edge;
